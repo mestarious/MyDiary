@@ -2480,7 +2480,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
         <div className="flex-1 overflow-y-auto">
           <div className="px-4 pt-2 pb-28 flex flex-col gap-5">
             {filtered.length === 0 && (
-              <div className="flex flex-col items-center justify-center pt-56 text-center gap-3">
+              <div className="flex flex-col items-center justify-center text-center gap-3" style={{ minHeight: '60vh' }}>
                 <div className="text-5xl" style={{ animation: 'jFloatY 3s ease-in-out infinite' }}>
                   {entries.length === 0 ? '📔' : '🔍'}
                 </div>
