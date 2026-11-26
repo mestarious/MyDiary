@@ -46,15 +46,6 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
     <div style={{ flex: 1, background: bg, overflowY: 'auto' }}>
       <div style={{ padding: '16px 20px 0', fontSize: 26, fontWeight: 700, color: ink }}>Settings</div>
 
-      {/* Premium banner */}
-      <div style={{ margin: '16px', borderRadius: 12, background: 'rgba(255,180,180,0.15)', border: '1px solid rgba(255,100,100,0.2)', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <span style={{ color: '#e05555', fontWeight: 700 }}>30% off Premium</span>
-          <div style={{ fontSize: 12, color: sub, marginTop: 2 }}>Expires in 1 day</div>
-        </div>
-        <span style={{ fontSize: 28 }}>👑</span>
-      </div>
-
       {/* Personal */}
       <div style={{ padding: '0 20px' }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: accent, letterSpacing: 1, marginBottom: 4 }}>PERSONAL</div>

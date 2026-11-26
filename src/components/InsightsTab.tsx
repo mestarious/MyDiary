@@ -62,15 +62,6 @@ export const InsightsTab: React.FC<Props> = ({ state }) => {
       {/* Page title */}
       <div style={{ padding: '16px 20px 0', fontSize: 26, fontWeight: 700, color: ink }}>Insights</div>
 
-      {/* Premium banner */}
-      <div style={{ margin: '16px 16px 0', borderRadius: 12, background: 'rgba(255,180,180,0.15)', border: '1px solid rgba(255,100,100,0.2)', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <span style={{ color: '#e05555', fontWeight: 700 }}>30% off Premium</span>
-          <div style={{ fontSize: 12, color: sub, marginTop: 2 }}>Expires in 1 day</div>
-        </div>
-        <span style={{ fontSize: 28 }}>👑</span>
-      </div>
-
       {/* YOUR STATS panel */}
       <div style={{ margin: '16px 16px 0', borderRadius: 16, background: cardBg, overflow: 'hidden' }}>
         {/* Header */}
