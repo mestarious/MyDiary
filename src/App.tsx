@@ -73,26 +73,32 @@ export default function App() {
 
       {/* Bottom nav */}
       <div style={{
+        position: 'relative',
         display: 'flex', alignItems: 'center',
         background: navBg, borderTop: `1px solid ${navBorder}`,
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        height: 60,
       }}>
         <NavIcon id="diary" label="Diary" icon="📖" />
         <NavIcon id="calendar" label="Calendar" icon="📅" />
 
-        {/* FAB */}
-        <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
+        {/* FAB — lifted above the nav bar */}
+        <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
           <button
             onClick={() => { setTab('diary'); setTriggerNew(n => n + 1); }}
             style={{
-              width: 52, height: 52, borderRadius: '50%',
+              position: 'absolute',
+              bottom: 20,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 56, height: 56, borderRadius: '50%',
               background: accent, border: 'none', cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 2px 12px rgba(34,197,94,0.4)',
-              marginBottom: 4,
+              boxShadow: '0 4px 16px rgba(34,197,94,0.45)',
+              zIndex: 10,
             }}
           >
-            <span style={{ fontSize: 28, color: '#fff', lineHeight: 1 }}>+</span>
+            <span style={{ fontSize: 28, color: '#fff', lineHeight: 1, marginTop: -2 }}>+</span>
           </button>
         </div>
 
