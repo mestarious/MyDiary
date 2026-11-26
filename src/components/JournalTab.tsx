@@ -1393,6 +1393,15 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // Sound starts only when the user opens the write editor. Stops immediately
   // when they go back to the list, read, or insights views — and also stops
   // if they pick a manual writing sound (so the two never overlap).
+  // Open FAB menu when the parent nav FAB triggers a new entry
+  const prevTrigger = useRef(triggerNew ?? 0);
+  useEffect(() => {
+    if ((triggerNew ?? 0) > prevTrigger.current) {
+      prevTrigger.current = triggerNew ?? 0;
+      if (view === 'list') setShowFabMenu(true);
+    }
+  }, [triggerNew, view]);
+
   useEffect(() => {
     const sceneSound = (JOURNAL_BGS.find(b => b.id === journalBg) as any)?.sound as AmbienceKind | undefined;
     if (view === 'write' && bgSoundOn && sceneSound && !writingSound) {
@@ -2552,7 +2561,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
         <div className="flex-1 overflow-y-auto">
           <div className="px-4 pt-2 pb-28 flex flex-col gap-5">
             {filtered.length === 0 && (
-              <div className="flex flex-col items-center justify-center pt-16 text-center gap-3">
+              <div className="flex flex-col items-center justify-center pt-56 text-center gap-3">
                 <div className="text-5xl" style={{ animation: 'jFloatY 3s ease-in-out infinite' }}>
                   {entries.length === 0 ? '📔' : '🔍'}
                 </div>
@@ -2670,16 +2679,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
           </div>
         )}
 
-        {/* Green FAB */}
-        <button
-          onClick={() => setShowFabMenu(v => !v)}
-          aria-label={A('تدوينة جديدة','New journal entry')}
-          className="absolute bottom-5 right-5 z-30 w-16 h-16 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
-          style={{ background: '#059B52', boxShadow: '0 10px 34px rgba(5,155,82,0.6)' }}>
-          <span className="absolute inset-0 rounded-full bg-[#059B52] animate-ping opacity-60"/>
-          <span className="absolute inset-0 rounded-full bg-[#059B52] animate-pulse"/>
-          <span className="relative text-white font-black leading-none" style={{ fontSize: 34, marginTop: -2 }}>+</span>
-        </button>
+        {/* FAB is handled by the app-level nav bar */}
         </>)}
       </div>
 

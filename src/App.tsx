@@ -5,6 +5,7 @@ import { JournalTab } from './components/JournalTab';
 import { CalendarTab } from './components/CalendarTab';
 import { InsightsTab } from './components/InsightsTab';
 import { SettingsTab } from './components/SettingsTab';
+import { PinModal } from './components/PinModal';
 
 const STORAGE_KEY = 'mydiary_state';
 
@@ -23,22 +24,22 @@ function saveState(s: AppState) {
 type Tab = 'diary' | 'calendar' | 'insights' | 'settings';
 
 export default function App() {
-  const [state, setState] = useState<AppState>(loadState);
-  const [tab, setTab] = useState<Tab>('diary');
+  const [state, setState]       = useState<AppState>(loadState);
+  const [tab, setTab]           = useState<Tab>('diary');
   const [triggerNew, setTriggerNew] = useState(0);
+  const [locked, setLocked]     = useState(() => !!loadState().pin);
 
-  const dark = state.theme === 'dark';
+  const dark   = state.theme === 'dark';
+  const bg     = dark ? '#111111' : '#f5f5f5';
+  const navBg  = dark ? '#1a1a1a' : '#ffffff';
+  const navBorder = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+  const accent = '#22c55e';
 
   useEffect(() => { saveState(state); }, [state]);
 
   const onChangeState = useCallback((update: Partial<AppState>) => {
     setState(s => ({ ...s, ...update }));
   }, []);
-
-  const bg = dark ? '#111111' : '#f5f5f5';
-  const navBg = dark ? '#1a1a1a' : '#ffffff';
-  const navBorder = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
-  const accent = '#22c55e';
 
   function NavIcon({ id, label, icon }: { id: Tab; label: string; icon: string }) {
     const active = tab === id;
@@ -50,6 +51,20 @@ export default function App() {
         <span style={{ fontSize: 22, opacity: active ? 1 : 0.5 }}>{icon}</span>
         <span style={{ fontSize: 10, color: active ? accent : (dark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'), fontWeight: active ? 700 : 400 }}>{label}</span>
       </button>
+    );
+  }
+
+  // PIN lock screen
+  if (locked && state.pin) {
+    return (
+      <div style={{ height: '100dvh', maxWidth: 480, margin: '0 auto' }}>
+        <PinModal
+          mode="lock"
+          dark={dark}
+          currentPin={state.pin}
+          onSuccess={() => setLocked(false)}
+        />
+      </div>
     );
   }
 
