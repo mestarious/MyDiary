@@ -34,17 +34,28 @@ export const InsightsTab: React.FC<Props> = ({ state }) => {
   const cardBg = dark ? '#1a1a1a' : '#ffffff';
   const ink = dark ? '#ffffff' : '#111111';
   const sub = dark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)';
+  const border = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
 
   const entries = state.journalEntries || [];
-  const moods = entries.filter(e => e.mood).length;
   const streak = calcStreak(entries);
+  const totalWords = entries.reduce((s, e) => s + (e.wordCount || 0), 0);
+  const saved = entries.filter(e => e.isFavorite).length;
 
   const today = new Date();
   const days7 = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(today.getTime() - (6-i) * 86400000);
-    return { day: d.getDate(), month: d.toLocaleString('en',{month:'short'}), ymd: d.toISOString().slice(0,10) };
+    const d = new Date(today.getTime() - (6 - i) * 86400000);
+    return {
+      dow: d.toLocaleString('en', { weekday: 'short' }).slice(0, 1),
+      day: d.getDate(),
+      ymd: d.toISOString().slice(0, 10),
+      isToday: i === 6,
+    };
   });
-  const entryDates = new Set(entries.map(e => e.createdAt?.slice(0,10)));
+  const entryDates = new Set(entries.map(e => e.createdAt?.slice(0, 10)));
+
+  const wordsDisplay = totalWords >= 1000
+    ? `${(totalWords / 1000).toFixed(1)}k`
+    : String(totalWords);
 
   return (
     <div style={{ flex: 1, background: bg, overflowY: 'auto' }}>
@@ -60,41 +71,66 @@ export const InsightsTab: React.FC<Props> = ({ state }) => {
         <span style={{ fontSize: 28 }}>👑</span>
       </div>
 
-      {/* Stats */}
-      <div style={{ margin: '16px', borderRadius: 16, background: cardBg, padding: '20px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' }}>
-        {([['Entries', entries.length], ['Moods', moods], ['Streak', streak]] as [string, number][]).map(([label, val]) => (
-          <div key={label} style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 28, fontWeight: 700, color: ink }}>{val}</div>
-            <div style={{ fontSize: 12, color: sub, marginTop: 4 }}>{label}</div>
-          </div>
-        ))}
-      </div>
+      {/* YOUR STATS panel */}
+      <div style={{ margin: '16px 16px 0', borderRadius: 16, background: cardBg, overflow: 'hidden' }}>
+        {/* Header */}
+        <div style={{ padding: '12px 16px 10px', display: 'flex', alignItems: 'center', gap: 8, borderBottom: `1px solid ${border}` }}>
+          <span style={{ fontSize: 16 }}>📊</span>
+          <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: '0.12em', color: '#8B5CF6', textTransform: 'uppercase' }}>Your Stats</span>
+        </div>
 
-      {/* Diary Streak */}
-      <div style={{ margin: '0 16px 16px', borderRadius: 16, background: cardBg, padding: '20px' }}>
-        <div style={{ fontWeight: 700, fontSize: 16, color: ink, marginBottom: 16 }}>Diary Streak</div>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-          {days7.map(({ day, month, ymd }) => (
-            <div key={ymd} style={{ textAlign: 'center' }}>
-              <div style={{
-                width: 32, height: 32, borderRadius: '50%',
-                border: `1.5px solid ${entryDates.has(ymd) ? '#22c55e' : (dark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)')}`,
-                background: entryDates.has(ymd) ? '#22c55e' : 'transparent',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                margin: '0 auto 6px', fontSize: 14, color: entryDates.has(ymd) ? '#fff' : sub,
-              }}>
-                {entryDates.has(ymd) ? '✓' : '+'}
+        {/* Stats row: Entries · Streak · Words · Saved */}
+        <div style={{ display: 'flex', alignItems: 'center' }}>
+          {([
+            { val: String(entries.length), label: 'ENTRIES', col: '#8B5CF6' },
+            { val: `${streak}d`, label: 'STREAK', col: '#E24B4A' },
+            { val: wordsDisplay, label: 'WORDS', col: '#1D9E75' },
+            { val: String(saved), label: 'SAVED', col: '#FAC775' },
+          ] as { val: string; label: string; col: string }[]).map((s, i) => (
+            <React.Fragment key={s.label}>
+              {i > 0 && <div style={{ width: 1, height: 28, background: border, flexShrink: 0 }} />}
+              <div style={{ flex: 1, textAlign: 'center', padding: '14px 0' }}>
+                <div style={{ fontSize: 20, fontWeight: 900, color: s.col, lineHeight: 1 }}>{s.val}</div>
+                <div style={{ fontSize: 10, color: sub, marginTop: 4, letterSpacing: '0.08em' }}>{s.label}</div>
               </div>
-              <div style={{ fontSize: 12, color: ink, fontWeight: 500 }}>{day}</div>
-              <div style={{ fontSize: 10, color: sub }}>{month}</div>
+            </React.Fragment>
+          ))}
+        </div>
+
+        <div style={{ height: 1, background: border }} />
+
+        {/* Don't-break-the-chain — last 7 days */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '12px 16px' }}>
+          {days7.map(d => (
+            <div key={d.ymd} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: sub, opacity: d.isToday ? 1 : 0.6 }}>{d.dow}</span>
+              <div style={{
+                width: 26, height: 26, borderRadius: '50%',
+                background: entryDates.has(d.ymd) ? '#1D9E75' : 'transparent',
+                border: `1.5px solid ${entryDates.has(d.ymd) ? '#1D9E75' : border}`,
+                boxShadow: entryDates.has(d.ymd) ? '0 0 8px rgba(29,158,117,0.5)' : 'none',
+                outline: d.isToday ? `2px solid ${entryDates.has(d.ymd) ? '#1D9E75' : '#FAC775'}` : 'none',
+                outlineOffset: 2,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11,
+              }}>
+                {entryDates.has(d.ymd) ? <span style={{ color: '#fff' }}>✓</span> : null}
+              </div>
             </div>
           ))}
         </div>
-        <div style={{ marginTop: 12, fontSize: 13, color: sub }}>🔥 Longest chain: {calcLongest(entries)}</div>
+        <div style={{ padding: '0 16px 12px', fontSize: 12, color: sub }}>🔥 Longest chain: {calcLongest(entries)}</div>
+      </div>
+
+      {/* Diary Streak card */}
+      <div style={{ margin: '12px 16px 0', borderRadius: 16, background: cardBg, padding: '16px 20px' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: ink, marginBottom: 4 }}>Diary Streak</div>
+        <div style={{ fontSize: 13, color: sub }}>
+          Current: <span style={{ color: '#E24B4A', fontWeight: 700 }}>{streak}d</span> &nbsp;·&nbsp; Longest: <span style={{ color: '#8B5CF6', fontWeight: 700 }}>{calcLongest(entries)}d</span>
+        </div>
       </div>
 
       {/* Template promo */}
-      <div style={{ margin: '0 16px 16px', borderRadius: 16, padding: 20, background: dark ? '#1e2a3a' : '#eef4ff', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ margin: '12px 16px 0', borderRadius: 16, padding: 20, background: dark ? '#1e2a3a' : '#eef4ff', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
           <div style={{ fontWeight: 700, fontSize: 15, color: ink, marginBottom: 4 }}>No ideas to write about?</div>
           <div style={{ fontSize: 13, color: sub, marginBottom: 12 }}>Try out the writing templates!</div>
@@ -104,7 +140,7 @@ export const InsightsTab: React.FC<Props> = ({ state }) => {
       </div>
 
       {/* Trends */}
-      <div style={{ margin: '0 16px 16px', borderRadius: 16, background: cardBg, padding: '20px' }}>
+      <div style={{ margin: '12px 16px 16px', borderRadius: 16, background: cardBg, padding: '20px' }}>
         <div style={{ fontWeight: 700, fontSize: 16, color: ink, marginBottom: 12 }}>Trends</div>
         <div style={{ color: sub, fontSize: 13, textAlign: 'center', padding: '20px 0' }}>Write a few entries to see your mood trends here.</div>
       </div>
