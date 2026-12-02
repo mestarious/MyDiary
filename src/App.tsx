@@ -1,125 +1,116 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { AppState } from './types';
-import { defaultState } from './state/defaultState';
-import { JournalTab } from './components/JournalTab';
+import { useCallback, useEffect, useState } from 'react';
+import { JournalTab, type JournalRequest } from './components/JournalTab';
 import { CalendarTab } from './components/CalendarTab';
 import { InsightsTab } from './components/InsightsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PinModal } from './components/PinModal';
+import { PassphraseForm } from './components/PassphraseForm';
+import { useDiary } from './state/useDiary';
+import { entryDay, localDay } from './utils/diaryDates';
 
-const STORAGE_KEY = 'mydiary_state';
+const TABS = [
+  { id: 'diary', label: 'Diary', icon: '📖' },
+  { id: 'calendar', label: 'Calendar', icon: '📅' },
+  { id: 'insights', label: 'Insights', icon: '💡' },
+  { id: 'settings', label: 'Settings', icon: '⚙️' },
+] as const;
 
-function loadState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...defaultState, ...JSON.parse(raw) };
-  } catch {}
-  return defaultState;
-}
-
-function saveState(s: AppState) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
-}
-
-type Tab = 'diary' | 'calendar' | 'insights' | 'settings';
+type Tab = typeof TABS[number]['id'];
 
 export default function App() {
-  const [state, setState]       = useState<AppState>(loadState);
-  const [tab, setTab]           = useState<Tab>('diary');
-  const [triggerNew, setTriggerNew] = useState(0);
-  const [locked, setLocked]     = useState(() => !!loadState().pin);
+  const diary = useDiary();
+  const { screen } = diary;
+  const [tab, setTab] = useState<Tab>('diary');
+  const [writing, setWriting] = useState(false);
+  const [request, setRequest] = useState<JournalRequest | null>(null);
+  const [legacyVerified, setLegacyVerified] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const clearRequest = useCallback(() => setRequest(null), []);
 
-  const dark   = state.theme === 'dark';
-  const bg     = dark ? '#111111' : '#f5f5f5';
-  const navBg  = dark ? '#1a1a1a' : '#ffffff';
-  const navBorder = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
-  const accent = '#22c55e';
-
-  useEffect(() => { saveState(state); }, [state]);
-
-  const onChangeState = useCallback((update: Partial<AppState>) => {
-    setState(s => ({ ...s, ...update }));
+  useEffect(() => {
+    function tick() { setNow(new Date()); }
+    const timer = window.setInterval(tick, 15_000);
+    window.addEventListener('focus', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+    };
   }, []);
 
-  function NavIcon({ id, label, icon }: { id: Tab; label: string; icon: string }) {
-    const active = tab === id;
+  function openDiary(next: JournalRequest) {
+    setTab('diary');
+    setRequest(next);
+  }
+
+  if (screen.kind !== 'open') {
+    if (screen.kind === 'legacy' && !legacyVerified) {
+      return <PinModal mode="lock" dark={screen.diary.state.theme === 'dark'} currentPin={screen.diary.pin}
+        onSuccess={() => setLegacyVerified(true)} />;
+    }
     return (
-      <button onClick={() => setTab(id)} style={{
-        flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        background: 'none', border: 'none', cursor: 'pointer', padding: '8px 0', gap: 2,
-      }}>
-        <span style={{ fontSize: 22, opacity: active ? 1 : 0.5 }}>{icon}</span>
-        <span style={{ fontSize: 10, color: active ? accent : (dark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'), fontWeight: active ? 700 : 400 }}>{label}</span>
+      <main className="diary-gate" data-theme="dark">
+        {screen.kind === 'loading' && <p role="status">Opening MyDiary…</p>}
+        {screen.kind === 'error' && <>
+          <p role="alert">{screen.message}</p>
+          <button className="primary" onClick={() => window.location.reload()}>Try again</button>
+        </>}
+        {screen.kind === 'legacy' && <>
+          <h1>Upgrade your diary lock</h1>
+          <p>Set a passphrase to encrypt your existing entries and attachments.</p>
+          <PassphraseForm mode="set" onSubmit={async (_, next) => {
+            if (next) await diary.upgrade(screen.diary.state, next);
+          }} />
+        </>}
+        {screen.kind === 'locked' && <>
+          <h1>MyDiary is locked</h1>
+          <PassphraseForm mode="unlock" onSubmit={diary.unlock} />
+        </>}
+      </main>
+    );
+  }
+
+  const { state, protection } = screen.session;
+  const dark = state.theme === 'dark';
+  const today = localDay(now);
+  const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const reminderDue = state.reminderTime && clock >= state.reminderTime &&
+    state.reminderDismissedOn !== today && !state.journalEntries.some(entry => entryDay(entry) === today);
+
+  function navButton(item: typeof TABS[number]) {
+    return (
+      <button key={item.id} className="diary-tab" aria-current={tab === item.id ? 'page' : undefined}
+        onClick={() => { clearRequest(); setTab(item.id); }}>
+        <span aria-hidden="true">{item.icon}</span>{item.label}
       </button>
     );
   }
 
-  // PIN lock screen
-  if (locked && state.pin) {
-    return (
-      <div style={{ height: '100dvh', maxWidth: 480, margin: '0 auto' }}>
-        <PinModal
-          mode="lock"
-          dark={dark}
-          currentPin={state.pin}
-          onSuccess={() => setLocked(false)}
-        />
-      </div>
-    );
-  }
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: bg, maxWidth: 480, margin: '0 auto', position: 'relative', overflow: 'hidden' }}>
-      {/* Tab content */}
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-        {tab === 'diary' && (
-          <JournalTab
-            state={state}
-            onChangeState={onChangeState}
-            onNavigate={() => {}}
-            onMenuOpen={() => {}}
-            triggerNew={triggerNew}
-          />
-        )}
-        {tab === 'calendar' && <CalendarTab state={state} onNavigate={() => {}} />}
-        {tab === 'insights' && <InsightsTab state={state} />}
-        {tab === 'settings' && <SettingsTab state={state} onChangeState={onChangeState} />}
+    <div className="diary-app" data-theme={dark ? 'dark' : 'light'}>
+      {diary.error && !writing && <div className="diary-banner" role="alert">
+        <span>{diary.error}</span>
+        <button onClick={diary.dismissError}>Dismiss</button>
+      </div>}
+      {reminderDue && tab === 'diary' && !writing && <div className="diary-banner">
+        <span>Time to write a diary entry.</span>
+        <button onClick={() => openDiary({ kind: 'new' })}>Write an entry</button>
+        <button onClick={() => { void diary.update({ reminderDismissedOn: today }); }}>Dismiss</button>
+      </div>}
+      <div className="diary-content">
+        {tab === 'diary' && <JournalTab state={state} onChangeState={diary.update} request={request} onRequestHandled={clearRequest}
+          onWritingChange={setWriting} storageError={diary.error} />}
+        {tab === 'calendar' && <CalendarTab state={state} onTemplates={() => openDiary({ kind: 'templates' })}
+          onEntry={id => openDiary({ kind: 'entry', id })} />}
+        {tab === 'insights' && <InsightsTab state={state} onTemplates={() => openDiary({ kind: 'templates' })} />}
+        {tab === 'settings' && <SettingsTab state={state} diary={diary} protectedDiary={Boolean(protection)} />}
       </div>
-
-      {/* Bottom nav */}
-      <div style={{
-        position: 'relative',
-        display: 'flex', alignItems: 'center',
-        background: navBg, borderTop: `1px solid ${navBorder}`,
-        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-        height: 60,
-      }}>
-        <NavIcon id="diary" label="Diary" icon="📖" />
-        <NavIcon id="calendar" label="Calendar" icon="📅" />
-
-        {/* FAB — lifted above the nav bar */}
-        <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-          <button
-            onClick={() => { setTab('diary'); setTriggerNew(n => n + 1); }}
-            style={{
-              position: 'absolute',
-              bottom: 20,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: 56, height: 56, borderRadius: '50%',
-              background: accent, border: 'none', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 4px 16px rgba(34,197,94,0.45)',
-              zIndex: 10,
-            }}
-          >
-            <span style={{ fontSize: 28, color: '#fff', lineHeight: 1, marginTop: -2 }}>+</span>
-          </button>
+      <nav className="diary-nav" aria-label="Main navigation" inert={writing}>
+        {TABS.slice(0, 2).map(navButton)}
+        <div className="diary-create-slot">
+          <button className="diary-create" aria-label="New journal entry" onClick={() => openDiary({ kind: 'new' })}>+</button>
         </div>
-
-        <NavIcon id="insights" label="Insights" icon="💡" />
-        <NavIcon id="settings" label="Settings" icon="⚙️" />
-      </div>
+        {TABS.slice(2).map(navButton)}
+      </nav>
     </div>
   );
 }

@@ -1,133 +1,177 @@
-import React, { useState } from 'react';
-import { AppState } from '../types';
-import { PinModal } from './PinModal';
+import { useState, type FormEvent } from 'react';
+import type { AppState } from '../types';
+import { errorMessage, type DiaryController } from '../state/useDiary';
+import { DiaryDialog } from './DiaryDialog';
+import { PassphraseForm } from './PassphraseForm';
+
+type Panel = 'name' | 'set' | 'change' | 'disable' | 'backup' | 'delete' | 'reminder';
 
 interface Props {
   state: AppState;
-  onChangeState: (u: Partial<AppState>) => void;
+  diary: DiaryController;
+  protectedDiary: boolean;
 }
 
-function Row({ label, icon, onClick, dark, value }: { label: string; icon: string; onClick?: () => void; dark: boolean; value?: string }) {
-  const ink    = dark ? '#fff' : '#111';
-  const sub    = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)';
-  const border = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+function Row({ label, icon, onClick, value }: { label: string; icon: string; onClick: () => void; value?: string }) {
   return (
-    <div onClick={onClick} style={{ display: 'flex', alignItems: 'center', padding: '14px 0', borderBottom: `1px solid ${border}`, cursor: 'pointer' }}>
-      <span style={{ fontSize: 20, marginRight: 14 }}>{icon}</span>
-      <span style={{ flex: 1, fontSize: 15, color: ink }}>{label}</span>
-      {value && <span style={{ fontSize: 13, color: sub, marginRight: 6 }}>{value}</span>}
-      <span style={{ color: '#22c55e', fontSize: 18 }}>›</span>
-    </div>
+    <button type="button" onClick={onClick} className="settings-row">
+      <span aria-hidden="true">{icon}</span>
+      <span>{label}</span>
+      {value && <span className="settings-value">{value}</span>}
+      <span aria-hidden="true" className="settings-arrow">›</span>
+    </button>
   );
 }
 
-type PinScreen = 'set' | 'change' | null;
+const TITLES: Record<Panel, string> = {
+  name: 'Your name', set: 'Protect your diary', change: 'Change passphrase', disable: 'Remove diary protection',
+  backup: 'Backup & Restore', delete: 'Delete app data', reminder: 'Daily reminder',
+};
 
-export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
-  const dark   = state.theme === 'dark';
-  const bg     = dark ? '#111111' : '#f5f5f5';
-  const ink    = dark ? '#fff' : '#111';
-  const accent = '#22c55e';
-  const sub    = dark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)';
+export function SettingsTab({ state, diary, protectedDiary }: Props) {
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [value, setValue] = useState('');
+  const [file, setFile] = useState<File>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failure, setFailure] = useState('');
+  const dark = state.theme === 'dark';
 
-  const [pinScreen, setPinScreen] = useState<PinScreen>(null);
-  const [nameInput, setNameInput] = useState('');
-  const [showNameEdit, setShowNameEdit] = useState(false);
-
-  function handlePinSuccess(newPin?: string) {
-    onChangeState({ pin: newPin });
-    setPinScreen(null);
+  function open(next: Panel) {
+    setValue(next === 'name' ? state.name ?? '' : next === 'reminder' ? state.reminderTime ?? '' : '');
+    setFile(undefined);
+    setMessage('');
+    setFailure('');
+    setPanel(next);
   }
 
-  const pinLabel = state.pin ? 'Change PIN' : 'Set PIN';
-  const pinValue = state.pin ? '••••' : 'Off';
+  async function perform(action: () => Promise<unknown>, notice?: string) {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    setFailure('');
+    try {
+      await action();
+      if (notice) setMessage(notice);
+      else setPanel(null);
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent, action: () => Promise<unknown>) {
+    event.preventDefault();
+    void perform(action);
+  }
+
+  async function update(patch: Partial<AppState>) {
+    if (!await diary.update(patch)) throw new Error('The setting could not be saved. Your previous setting is still active.');
+  }
 
   return (
-    <div style={{ flex: 1, background: bg, overflowY: 'auto' }}>
-      <div style={{ padding: '16px 20px 0', fontSize: 26, fontWeight: 700, color: ink }}>Settings</div>
+    <div className="diary-settings">
+      <h1>Settings</h1>
+      <section aria-label="Personal">
+        <h2>Personal</h2>
+        <Row label="Your name" icon="👤" value={state.name} onClick={() => open('name')} />
+        <Row label="Theme" icon="🎨" value={dark ? 'Dark' : 'Light'}
+          onClick={() => void diary.update(latest => ({ theme: latest.theme === 'dark' ? 'light' : 'dark' }))} />
+      </section>
+      <section aria-label="Privacy">
+        <h2>Privacy</h2>
+        <Row label={protectedDiary ? 'Change passphrase' : 'Set passphrase'} icon="🔑"
+          value={protectedDiary ? 'On' : 'Off'} onClick={() => open(protectedDiary ? 'change' : 'set')} />
+        {protectedDiary && <>
+          <Row label="Lock now" icon="🔒" onClick={() => void diary.lock()} />
+          <Row label="Remove protection" icon="🔓" onClick={() => open('disable')} />
+        </>}
+      </section>
+      <section aria-label="My data">
+        <h2>My data</h2>
+        <Row label="Backup & Restore" icon="💾" onClick={() => open('backup')} />
+        <Row label="Delete app data" icon="🗑️" onClick={() => open('delete')} />
+      </section>
+      <section aria-label="Reminders">
+        <h2>Reminders</h2>
+        <Row label="Daily reminder" icon="🔔" value={state.reminderTime ?? 'Off'} onClick={() => open('reminder')} />
+      </section>
 
-      {/* Personal */}
-      <div style={{ padding: '0 20px' }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: accent, letterSpacing: 1, marginBottom: 4 }}>PERSONAL</div>
-        <Row
-          label="Your name"
-          icon="👤"
-          dark={dark}
-          value={state.name || ''}
-          onClick={() => { setNameInput(state.name || ''); setShowNameEdit(true); }}
-        />
-        <Row
-          label={`Password (PIN) — ${pinLabel}`}
-          icon="🔑"
-          dark={dark}
-          value={pinValue}
-          onClick={() => setPinScreen(state.pin ? 'change' : 'set')}
-        />
-        <Row label="Themes" icon="🎨" onClick={() => onChangeState({ theme: dark ? 'light' : 'dark' })} dark={dark} value={dark ? 'Dark' : 'Light'} />
-        <Row label="Logging" icon="📋" dark={dark} />
-      </div>
-
-      {/* My Data */}
-      <div style={{ padding: '16px 20px 0' }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: accent, letterSpacing: 1, marginBottom: 4 }}>MY DATA</div>
-        <Row label="Backup & Restore" icon="☁️" dark={dark} />
-        <Row label="Delete app data" icon="🗑️" dark={dark} />
-      </div>
-
-      {/* Reminders */}
-      <div style={{ padding: '16px 20px 0' }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: accent, letterSpacing: 1, marginBottom: 4 }}>REMINDERS</div>
-        <Row label="Daily reminder" icon="🔔" dark={dark} />
-      </div>
-
-      <div style={{ height: 40 }}/>
-
-      {/* PIN modal */}
-      {pinScreen && (
-        <PinModal
-          mode={pinScreen}
-          dark={dark}
-          currentPin={state.pin}
-          onSuccess={handlePinSuccess}
-          onCancel={() => setPinScreen(null)}
-        />
-      )}
-
-      {/* Name edit sheet */}
-      {showNameEdit && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 100,
-          background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'flex-end',
-        }} onClick={() => setShowNameEdit(false)}>
-          <div onClick={e => e.stopPropagation()} style={{
-            width: '100%', background: dark ? '#1a1a1a' : '#fff',
-            borderRadius: '20px 20px 0 0', padding: 24,
-          }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: ink, marginBottom: 16 }}>Your name</div>
-            <input
-              autoFocus
-              value={nameInput}
-              onChange={e => setNameInput(e.target.value)}
-              placeholder="Enter your name"
-              style={{
-                width: '100%', padding: '12px 14px', borderRadius: 10, fontSize: 15,
-                border: `1.5px solid ${dark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'}`,
-                background: dark ? '#111' : '#f5f5f5', color: ink, outline: 'none',
-              }}
-            />
-            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-              <button onClick={() => setShowNameEdit(false)} style={{
-                flex: 1, padding: 12, borderRadius: 10, border: 'none',
-                background: dark ? '#2a2a2a' : '#eee', color: ink, fontSize: 15, cursor: 'pointer',
-              }}>Cancel</button>
-              <button onClick={() => { onChangeState({ name: nameInput.trim() }); setShowNameEdit(false); }} style={{
-                flex: 1, padding: 12, borderRadius: 10, border: 'none',
-                background: accent, color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer',
-              }}>Save</button>
-            </div>
-          </div>
-        </div>
+      {panel && (
+        <DiaryDialog title={TITLES[panel]} dark={dark} onClose={() => { if (!busy) setPanel(null); }}>
+          {(panel === 'set' || panel === 'change' || panel === 'disable') &&
+            <PassphraseForm mode={panel} onCancel={() => setPanel(null)} onSubmit={async (current, next) => {
+              setBusy(true);
+              try {
+                await diary.setPassphrase(current, next);
+                setPanel(null);
+              } finally {
+                setBusy(false);
+              }
+            }} />}
+          {panel === 'name' && (
+            <form className="diary-form" onSubmit={event => submit(event, () => update({ name: value.trim() }))}>
+              <label>Name<input value={value} onChange={e => setValue(e.target.value)} disabled={busy} /></label>
+              <div className="diary-actions">
+                <button type="button" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
+                <button className="primary" disabled={busy}>Save</button>
+              </div>
+            </form>
+          )}
+          {panel === 'backup' && (
+            <form className="diary-form" onSubmit={event => submit(event, async () => {
+              if (file) await diary.restoreBackup(file, value);
+            })}>
+              <p>{protectedDiary ? 'Your backup is encrypted with your current passphrase.' : 'Anyone with your backup file can read its contents.'}</p>
+              <div className="diary-actions">
+                <button type="button" onClick={() => void perform(diary.exportBackup, 'Backup download started.')} disabled={busy}>
+                  Download backup
+                </button>
+              </div>
+              <p>Restoring a backup replaces the diary on this browser with the contents of the selected file.</p>
+              <label>Backup file
+                <input type="file" accept=".json,application/json" disabled={busy} onChange={e => setFile(e.target.files?.[0])} />
+              </label>
+              <label>Backup passphrase, if encrypted
+                <input type="password" autoComplete="off" value={value} onChange={e => setValue(e.target.value)} disabled={busy} />
+              </label>
+              <div className="diary-actions">
+                <button type="button" disabled={busy} onClick={() => setPanel(null)}>Close</button>
+                <button className="danger" disabled={busy || !file}>Replace diary from backup</button>
+              </div>
+            </form>
+          )}
+          {panel === 'delete' && (
+            <form className="diary-form" onSubmit={event => {
+              event.preventDefault();
+              if (value === 'DELETE') void perform(diary.deleteData);
+            }}>
+              <p>This permanently clears entries, attachments, tasks and preferences from this browser. Type DELETE to confirm.</p>
+              <label>Confirmation<input value={value} onChange={e => setValue(e.target.value)} disabled={busy} required /></label>
+              <div className="diary-actions">
+                <button type="button" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
+                <button className="danger" disabled={busy || value !== 'DELETE'}>Delete all diary data</button>
+              </div>
+            </form>
+          )}
+          {panel === 'reminder' && (
+            <form className="diary-form" onSubmit={event => submit(event, () => update({ reminderTime: value, reminderDismissedOn: undefined }))}>
+              <p>The reminder appears inside the app after this time if you have yet to write today.</p>
+              <label>Reminder time
+                <input type="time" value={value} onChange={e => setValue(e.target.value)} disabled={busy} required />
+              </label>
+              <div className="diary-actions">
+                <button type="button" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
+                {state.reminderTime && <button type="button" disabled={busy} onClick={() => void perform(() => update({ reminderTime: undefined }))}>Turn off</button>}
+                <button className="primary" disabled={busy || !value}>Save</button>
+              </div>
+            </form>
+          )}
+          {message && <p role="status">{message}</p>}
+          {failure && <p className="diary-error" role="alert">{failure}</p>}
+        </DiaryDialog>
       )}
     </div>
   );
-};
+}
