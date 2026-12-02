@@ -51,6 +51,7 @@ export interface JournalEntry {
   bgId?:       string;
   voiceNoteId?:      number;
   voiceDurationSec?: number;
+  voiceNote?:        { type: string; data: string };
   images?:           string[];
 }
 
@@ -63,5 +64,6 @@ export interface AppState {
   journalFont?: string;
   journalBgId?: string;
   name?: string;
-  pin?: string;
+  reminderTime?: string;
+  reminderDismissedOn?: string;
 }

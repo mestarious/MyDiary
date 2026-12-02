@@ -4,24 +4,28 @@ import { createPortal } from 'react-dom';
 import { AppState, JournalEntry, JournalMood } from '../types';
 import { Icon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
-import { getTodayYMD } from '../utils';
+import { diaryStreaks, entryDay, localDay } from '../utils/diaryDates';
+import { encodeVoiceNote, voiceNoteBlob } from '../state/diaryStorage';
+import type { DiaryUpdate } from '../state/useDiary';
 import { playCoinSound, startFocusSound, stopFocusSound } from '../utils/audio';
 import { startJournalAmbience, stopJournalAmbience, type AmbienceKind } from '../utils/journalAmbience';
 import { t, arHelper, numHelper, uiLang, fmtDate, type LangCode } from '../i18n';
 
 // Module-level lists follow the current UI language through getters.
 const L = (en: string, ar: string) => (uiLang() === 'ar' ? ar : en);
-import { getAudioUrl, saveAudio, deleteAudio } from '../utils/audioStorage';
 import { VoiceRecorderModal } from './VoiceRecorderModal';
 import { TodoList } from './TodoList';
 import { useBackHandler } from '../hooks/useBackHandler';
 
+export type JournalRequest = { kind: 'new' | 'templates' } | { kind: 'entry'; id: number };
+
 interface JournalProps {
   state:         AppState;
-  onChangeState: (update: Partial<AppState>) => void;
-  onNavigate:    (screen: any) => void;
-  onMenuOpen:    () => void;
-  triggerNew?:   number;
+  onChangeState: (update: DiaryUpdate) => Promise<boolean>;
+  request: JournalRequest | null;
+  onRequestHandled: () => void;
+  onWritingChange: (writing: boolean) => void;
+  storageError: string;
 }
 
 // ── 20 Curated Fonts ──────────────────────────────────────────────────────
@@ -223,16 +227,8 @@ function fmt(iso: string) {
 function fmtSm(iso: string) {
   return fmtDate(uiLang(), iso, { weekday: 'short', month: 'short', day: 'numeric' });
 }
-function calcStreak(entries: JournalEntry[]) {
-  const dates = [...new Set(entries.map(e => e.createdAt.slice(0, 10)))].sort().reverse();
-  let streak = 0;
-  const today = new Date();
-  for (let i = 0; i < 365; i++) {
-    const ymd = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
-    if (dates.includes(ymd)) streak++;
-    else if (i > 0) break;
-  }
-  return streak;
+function hasContent(entry: JournalEntry) {
+  return Boolean(entry.title.trim() || entry.body.trim() || entry.voiceNote || entry.images?.length);
 }
 function fmtElapsed(s: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1053,7 +1049,7 @@ const EntryCard: React.FC<{
 }> = ({ entry, index = 0, onRead, onEdit, onToggleFav }) => {
   const mood    = MOODS.find(m => m.id === entry.mood);
   const type    = ENTRY_TYPES.find(t => t.id === (entry as any).entryType);
-  const preview = entry.body.replace(/\n/g,' ').trim().slice(0, 110) || (entry.voiceNoteId != null ? '🎙️ Voice note' : '');
+  const preview = entry.body.replace(/\n/g,' ').trim().slice(0, 110) || (entry.voiceNote != null ? '🎙️ Voice note' : '');
   const accentCol = mood?.color || type?.color || '#8B5CF6';
   // Preview the card in the SAME font the entry was written in, so the diary list
   // reflects each note's chosen handwriting/serif rather than a uniform default.
@@ -1082,7 +1078,7 @@ const EntryCard: React.FC<{
                 </span>
               )}
               {entry.isFavorite && <span className="text-xs">⭐</span>}
-              {entry.voiceNoteId != null && <span className="text-xs">🎙️</span>}
+              {entry.voiceNote != null && <span className="text-xs">🎙️</span>}
               {entry.isDraft && <span className="text-[12px] font-black text-[#FAC775] bg-[#FAC775]/10 px-1.5 py-0.5 rounded">{L('DRAFT', 'مسودة')}</span>}
             </div>
             {entry.title
@@ -1123,10 +1119,7 @@ const EntryCard: React.FC<{
   );
 };
 
-/** Loads a saved voice note from IndexedDB and plays it. Object URL is
- * revoked on unmount / id change — same lifecycle discipline as SavedQuotes'
- * video viewer. */
-const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
+const VoiceNotePlayer: React.FC<{ note: NonNullable<JournalEntry['voiceNote']> }> = ({ note }) => {
   const [url, setUrl]         = useState<string | null>(null);
   const [error, setError]     = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -1135,23 +1128,22 @@ const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
   const audioRef              = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    let current = true;
-    let created: string | null = null;
     setUrl(null); setError(false); setPlaying(false); setElapsed(0); setDur(0);
-    getAudioUrl(id).then(u => {
-      if (!current) return;
-      if (!u) { setError(true); return; }
-      created = u; setUrl(u);
-    }).catch(() => { if (current) setError(true); });
-    return () => { current = false; audioRef.current?.pause(); if (created) URL.revokeObjectURL(created); };
-  }, [id]);
+    try {
+      const created = URL.createObjectURL(voiceNoteBlob(note));
+      setUrl(created);
+      return () => URL.revokeObjectURL(created);
+    } catch {
+      setError(true);
+    }
+  }, [note]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !url) return;
     audio.src = url;
     const onTime  = () => setElapsed(audio.currentTime);
-    const onMeta  = () => setDur(audio.duration || 0);
+    const onMeta  = () => setDur(Number.isFinite(audio.duration) ? audio.duration : 0);
     const onEnded = () => { setPlaying(false); setElapsed(0); audio.currentTime = 0; };
     audio.addEventListener('timeupdate', onTime);
     audio.addEventListener('loadedmetadata', onMeta);
@@ -1169,7 +1161,7 @@ const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
     const a = audioRef.current;
     if (!a) return;
     if (playing) { a.pause(); setPlaying(false); }
-    else { a.play().catch(() => {}); setPlaying(true); }
+    else void a.play().then(() => setPlaying(true)).catch(() => setError(true));
   };
 
   const seek = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1187,9 +1179,9 @@ const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
 
   return (
     <>
-      <audio ref={audioRef} preload="metadata"/>
+      <audio ref={audioRef} preload="metadata" onError={() => setError(true)}/>
       <div className="flex items-center gap-2.5 w-full">
-        <button onClick={togglePlay}
+        <button onClick={togglePlay} aria-label={playing ? 'Pause voice note' : 'Play voice note'}
           className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 active:scale-90 transition-transform"
           style={{ background: 'rgba(139,92,246,0.22)', border: '1px solid rgba(139,92,246,0.4)' }}>
           <span className="text-xs leading-none">{playing ? '⏸' : '▶'}</span>
@@ -1212,7 +1204,7 @@ const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
 };
 
 // ────────────────────────────────────────────────────────────────────────
-export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNavigate, onMenuOpen, triggerNew }) => {
+export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, request, onRequestHandled, onWritingChange, storageError }) => {
   type View = 'list' | 'write' | 'read' | 'insights';
   const lang = ((state as any).language || 'en') as LangCode;
   const T = (key: Parameters<typeof t>[1]) => t(lang, key);
@@ -1223,12 +1215,11 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   const eLabel = (id: string) => { const e = ENTRY_TYPES_BASE.find(x => x.id === id); return e ? A(e.labelAr, e.labelEn) : id; };
 
   const [view, setView]         = useState<View>('list');
-  // Writing is full-screen: tell App to drop the tab bar while it is open.
+  const writing = view === 'write';
   useEffect(() => {
-    const say = (on: boolean) => window.dispatchEvent(new CustomEvent('m360:journalWriting', { detail: on }));
-    say(view === 'write');
-    return () => { say(false); };
-  }, [view]);
+    onWritingChange(writing);
+    return () => onWritingChange(false);
+  }, [writing, onWritingChange]);
   // Where the writer was opened FROM, so hardware BACK returns there (an entry
   // opened via the reader goes write → read → list; a brand-new entry or a card
   // "edit" goes write → list directly).
@@ -1260,7 +1251,14 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const autoSaveRef = useRef<any>(null);
+  const autoSaveRef = useRef<number>(undefined);
+  const latestEdit = useRef(editing);
+  latestEdit.current = editing;
+  const saveInProgress = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [pendingAttachments, setPendingAttachments] = useState(0);
 
   // Auto-grow the body textarea to fit its content so it never scrolls internally —
   // this lets the browser natively keep the caret line in view as you write, instead
@@ -1275,12 +1273,16 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   };
 
   // Attach photos: downscale each pick to a compact JPEG data URL (keeps saved
-  // state small enough for localStorage) and append to the entry.
+  // size of each attachment) and append to the entry.
   const addImages = async (files: FileList | null) => {
-    if (!files || !files.length) return;
+    if (!files?.length || !editing) return;
+    const entryId = editing.id;
+    setAttachmentError('');
+    setPendingAttachments(count => count + 1);
+    const candidates = Array.from(files).slice(0, 6);
     const MAX = 1280, QUALITY = 0.7;
     const out: string[] = [];
-    for (const f of Array.from(files).slice(0, 6)) {
+    for (const f of candidates) {
       try {
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const img = new Image();
@@ -1299,10 +1301,13 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
         out.push(dataUrl);
       } catch {}
     }
-    if (out.length) setEditing(p => p ? ({ ...p, images: [...((p as any).images || []), ...out] } as any) : p);
+    setPendingAttachments(count => count - 1);
+    if (latestEdit.current?.id !== entryId) return;
+    if (out.length < candidates.length) setAttachmentError('Some photos could not be added.');
+    if (out.length) setEditing(p => p?.id === entryId ? { ...p, images: [...(p.images || []), ...out] } : p);
   };
   const removeImage = (i: number) =>
-    setEditing(p => p ? ({ ...p, images: ((p as any).images || []).filter((_: string, idx: number) => idx !== i) } as any) : p);
+    setEditing(p => p ? { ...p, images: p.images?.filter((_, index) => index !== i) } : p);
 
   // ── New state ──────────────────────────────────────────────────────────
   const [showFabMenu, setShowFabMenu]         = useState(false);
@@ -1338,8 +1343,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     // pickFont). Without this, changing a saved note's background only updated the
     // transient editing object + the global default, so every other note that had no
     // saved bgId showed the newly-picked background — the "applies to all" bug.
-    if (editing && entries.find(x => x.id === editing.id)) {
-      onChangeState({ journalEntries: entries.map(x => x.id === editing.id ? ({ ...x, bgId: id } as any) : x) });
+    if (view === 'read' && editing && entries.find(x => x.id === editing.id)) {
+      void onChangeState(latest => ({ journalEntries: latest.journalEntries.map(x => x.id === editing.id ? { ...x, bgId: id } : x) }));
     }
   };
   // ── Scene sounds: ambience matched to the chosen background ────────────
@@ -1357,23 +1362,13 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
 
   const entries: JournalEntry[] = state.journalEntries || [];
-  const streak = calcStreak(entries);
+  const streak = diaryStreaks(new Set(entries.map(entryDay))).current;
 
   const todayPrompt = PROMPTS[new Date().getDate() % PROMPTS.length];
 
   // Keep the body textarea sized to its content (open, typing, bullets, font change)
   // so the current line is always visible while writing.
   useEffect(() => { if (view === 'write') { const t = setTimeout(growBody, 0); return () => clearTimeout(t); } }, [view, editing?.body, editing?.font]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Auto-save ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!editing) return;
-    clearTimeout(autoSaveRef.current);
-    autoSaveRef.current = setTimeout(() => {
-      if (editing.body.trim() || editing.voiceNoteId != null) saveEntry(editing, true);
-    }, 2500);
-    return () => clearTimeout(autoSaveRef.current);
-  }, [editing?.body, editing?.title, editing?.mood, editing?.voiceNoteId]);
 
   // ── Ambient sound lifecycle ────────────────────────────────────────────
   useEffect(() => {
@@ -1393,14 +1388,21 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // Sound starts only when the user opens the write editor. Stops immediately
   // when they go back to the list, read, or insights views — and also stops
   // if they pick a manual writing sound (so the two never overlap).
-  // Open FAB menu when the parent nav FAB triggers a new entry
-  const prevTrigger = useRef(triggerNew ?? 0);
   useEffect(() => {
-    if ((triggerNew ?? 0) > prevTrigger.current) {
-      prevTrigger.current = triggerNew ?? 0;
-      if (view === 'list') setShowFabMenu(true);
+    if (!request) return;
+    if (request.kind === 'entry') {
+      const entry = entries.find(item => item.id === request.id);
+      if (entry) {
+        setEditing(entry);
+        setView('read');
+      }
+    } else if (view === 'list' || view === 'read') {
+      setView('list');
+      setFabView(request.kind === 'templates' ? 'templates' : 'entries');
+      setShowFabMenu(true);
     }
-  }, [triggerNew, view]);
+    onRequestHandled();
+  }, [request, entries, view, onRequestHandled]);
 
   useEffect(() => {
     const sceneSound = (JOURNAL_BGS.find(b => b.id === journalBg) as any)?.sound as AmbienceKind | undefined;
@@ -1413,7 +1415,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   }, [journalBg, bgSoundOn, view, writingSound]);
 
   const blank = (withPrompt = false, type = 'reflection'): JournalEntry & { entryType: string } => ({
-    id:         Date.now(),
+    id:         Date.now() * 1000 + Math.floor(Math.random() * 1000),
     title:      '',
     body:       withPrompt ? `${todayPrompt.text}\n\n` : '',
     mood:       undefined as any,
@@ -1438,34 +1440,72 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     setCharCount(0);
     setBulletEmoji(null);
     setShowMeta(false);
-    if (bgOverride) pickBg(bgOverride);
     setWriteFrom('list');
     setView('write');
     // Start the caret in the Title field on a new entry (not the body).
     setTimeout(() => titleRef.current?.focus(), 150);
   };
 
-  const saveEntry = (e: typeof editing, silent = false) => {
-    if (!e) return;
-    const updated = { ...e, wordCount: wc(e.body), updatedAt: new Date().toISOString(), isDraft: false };
-    const existing = entries.find(x => x.id === e.id);
-    const next = existing
-      ? entries.map(x => x.id === e.id ? updated : x)
-      : [...entries, updated];
-    onChangeState({ journalEntries: next });
-    if (!silent) { playCoinSound(); back(); }
-  };
+  function canPersist(entry: JournalEntry) {
+    return hasContent(entry) || entries.some(item => item.id === entry.id);
+  }
 
-  const deleteEntry = (id: number) => {
-    const entry = entries.find(x => x.id === id);
-    if (entry?.voiceNoteId != null) deleteAudio(entry.voiceNoteId).catch(() => {});
-    onChangeState({ journalEntries: entries.filter(x => x.id !== id) });
-    back();
-  };
+  function persistEntry(entry: JournalEntry, finalize: boolean) {
+    return onChangeState(latest => {
+      const updated = { ...entry, wordCount: wc(entry.body), updatedAt: new Date().toISOString(), isDraft: !finalize && entry.isDraft };
+      const existing = latest.journalEntries.some(item => item.id === entry.id);
+      return { journalEntries: existing
+        ? latest.journalEntries.map(item => item.id === entry.id ? updated : item)
+        : [...latest.journalEntries, updated] };
+    });
+  }
+
+  useEffect(() => {
+    if (view !== 'write' || !editing || !canPersist(editing) || saving) return;
+    if (entries.find(item => item.id === editing.id) === editing) return;
+    autoSaveRef.current = window.setTimeout(async () => {
+      const saved = await persistEntry(editing, false);
+      if (!saveInProgress.current && latestEdit.current === editing) setSaveFailed(!saved);
+    }, 1600);
+    return () => window.clearTimeout(autoSaveRef.current);
+  }, [editing, view, saving]);
+
+  async function finishWriting(entry: JournalEntry, returnToReader = false) {
+    if (saveInProgress.current || pendingAttachments > 0) return;
+    window.clearTimeout(autoSaveRef.current);
+    if (canPersist(entry)) {
+      saveInProgress.current = true;
+      setSaving(true);
+      const saved = await persistEntry(entry, true);
+      setSaving(false);
+      saveInProgress.current = false;
+      setSaveFailed(!saved);
+      if (!saved || latestEdit.current !== entry) return;
+      playCoinSound();
+    }
+    if (returnToReader) {
+      setEditing({ ...entry, isDraft: false });
+      setView('read');
+    } else back();
+  }
+
+  async function deleteEntry(id: number) {
+    if (saveInProgress.current || pendingAttachments > 0) return;
+    window.clearTimeout(autoSaveRef.current);
+    saveInProgress.current = true;
+    setSaving(true);
+    const saved = await onChangeState(latest => ({ journalEntries: latest.journalEntries.filter(entry => entry.id !== id) }));
+    setSaving(false);
+    saveInProgress.current = false;
+    setSaveFailed(!saved);
+    if (saved) back();
+  }
 
   const back = () => {
     setView('list');
     setEditing(null);
+    setSaveFailed(false);
+    setAttachmentError('');
     setTagInput('');
     setWritingSound(null);
     setBulletEmoji(null);
@@ -1488,10 +1528,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     if (showSoundPicker)   { setShowSoundPicker(false); return; }
     if (showBulletPicker)  { setShowBulletPicker(false); return; }
     if (view === 'write')  {
-      // Auto-save the draft just like the in-app back button, so stepping back
-      // never loses what was typed.
-      if (editing && (!!editing.body.trim() || editing.voiceNoteId != null)) saveEntry(editing, true);
-      if (writeFrom === 'read') setView('read'); else back();
+      if (editing) void finishWriting(editing, writeFrom === 'read');
       return;
     }
     if (view === 'read' || view === 'insights') { back(); return; }
@@ -1501,9 +1538,6 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
 
   const pickFont = (fontId: string) => {
     setEditing(p => p ? { ...p, font: fontId } : p);
-    if (editing && entries.find(x => x.id === editing.id)) {
-      onChangeState({ journalEntries: entries.map(x => x.id === editing.id ? { ...x, font: fontId } : x) });
-    }
     setShowFontPicker(false);
   };
 
@@ -1562,11 +1596,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // ── Voice recording ──────────────────────────────────────────────────
   const openVoiceRecorder = () => setShowVoiceRecorder(true);
 
-  const removeVoiceNote = () => {
-    const id = editing?.voiceNoteId;
-    if (id != null) deleteAudio(id).catch(() => {});
-    setEditing(p => p ? { ...p, voiceNoteId: undefined, voiceDurationSec: undefined } : p);
-  };
+  const removeVoiceNote = () =>
+    setEditing(p => p ? { ...p, voiceNote: undefined, voiceDurationSec: undefined } : p);
 
   // Close the recorder if the user navigates away from write view
   useEffect(() => {
@@ -1617,7 +1648,6 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
 
   const hBg     = isLightMode ? '#ffffff' : '#050505';
   const hBorder = isLightMode ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.08)';
-  const hBar    = isLightMode ? '#374151' : 'rgba(255,255,255,0.60)';
   const hIcon   = isLightMode ? '#374151' : 'rgba(255,255,255,0.70)';
   const hText   = isLightMode ? '#111827' : '#ffffff';
   const hChipBg = isLightMode ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
@@ -1626,13 +1656,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // ── Header component ───────────────────────────────────────────────────
   const Header: React.FC<{ title: string; right?: React.ReactNode }> = ({ title, right }) => (
     <div className="flex items-center gap-3 px-4 pt-4 pb-3 flex-shrink-0" style={{ background: hBg, borderBottom: `1px solid ${hBorder}` }}>
-      <button id="hamburger-btn" onClick={onMenuOpen} aria-label={A('القائمة','Menu')}
-        className="w-10 h-10 rounded-xl flex flex-col justify-center items-center gap-[5px] cursor-pointer flex-shrink-0 active:scale-95"
-        style={{ background: hChipBg, border: `1px solid ${hChipBd}` }}>
-        <span className="block w-4.5 h-[2px] rounded-full" style={{ background: hBar }}/>
-        <span className="block w-3.5 h-[2px] rounded-full" style={{ background: hBar }}/>
-        <span className="block w-4.5 h-[2px] rounded-full" style={{ background: hBar }}/>
-      </button>
+      <div className="w-10 shrink-0" aria-hidden="true"/>
       <div className="flex-1 flex items-center justify-center gap-1.5">
         {title === 'Journal' ? (
           <>
@@ -1817,15 +1841,18 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
       maxSecs={600}
       onClose={() => setShowVoiceRecorder(false)}
       onAttach={async (blob, durSec) => {
-        const oldId = editing?.voiceNoteId;
-        const id = Date.now();
+        if (!editing) return;
+        const { id } = editing;
+        setAttachmentError('');
+        setPendingAttachments(count => count + 1);
         try {
-          await saveAudio(id, blob);
-          setEditing(p => p ? { ...p, voiceNoteId: id, voiceDurationSec: durSec } : p);
-          if (oldId != null) deleteAudio(oldId).catch(() => {});
-          setShowVoiceRecorder(false);
+          const voiceNote = await encodeVoiceNote(blob);
+          if (latestEdit.current?.id !== id) return;
+          setEditing(p => p?.id === id ? { ...p, voiceNote, voiceDurationSec: durSec } : p);
         } catch {
-          // VoiceRecorderModal shows its own error; just close
+          if (latestEdit.current?.id === id) setAttachmentError('The voice note could not be attached. Try recording it again.');
+        } finally {
+          setPendingAttachments(count => count - 1);
           setShowVoiceRecorder(false);
         }
       }}
@@ -1840,7 +1867,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     { emoji: (FOCUS_SOUNDS.find(s => s.id === writingSound)?.emoji) || '🔊', label: A('إضافة صوت','Add Sound'), onTap: () => { setShowToolsSheet(false); setShowSoundPicker(true); }, active: !!writingSound, accent: '#8B5CF6' },
     { emoji: bulletEmoji || '📝', label: A('إضافة نقاط','Add Bullets'), onTap: () => { setShowToolsSheet(false); setShowBulletPicker(true); }, active: !!bulletEmoji, accent: '#8B5CF6' },
     { emoji: editing?.isFavorite ? '🌟' : '⭐', label: A('المفضلة','Favourite'), onTap: () => setEditing(p => p ? { ...p, isFavorite: !p.isFavorite } : p), active: !!editing?.isFavorite, accent: '#FAC775' },
-    { emoji: editing?.voiceNoteId != null ? '🎙️' : '🎤', label: A('تسجيل صوتي','Record Voice'), onTap: () => { setShowToolsSheet(false); openVoiceRecorder(); }, active: editing?.voiceNoteId != null, accent: '#1D9E75' },
+    { emoji: editing?.voiceNote != null ? '🎙️' : '🎤', label: A('تسجيل صوتي','Record Voice'), onTap: () => { setShowToolsSheet(false); openVoiceRecorder(); }, active: editing?.voiceNote != null, accent: '#1D9E75' },
   ];
   // Tools FAB: a floating + on the middle of the side; tapping it fans the
   // tools out vertically above and below it. Colours follow the entry type and
@@ -1971,7 +1998,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     const entryType = ENTRY_TYPES.find(t => t.id === (editing as any).entryType) || ENTRY_TYPES[0];
     const moodInfo  = MOODS.find(m => m.id === editing.mood);
     const activeSoundInfo = FOCUS_SOUNDS.find(s => s.id === writingSound);
-    const canSave = !!editing.body.trim() || editing.voiceNoteId != null;
+    const canSave = canPersist(editing);
 
 
     return (
@@ -1980,7 +2007,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
 
         {/* Fixed header */}
         <div className="flex items-center gap-3 px-4 pt-4 pb-3 flex-shrink-0 relative z-10" style={{ borderBottom: `1px solid ${tk.borderCol}` }}>
-          <button onClick={() => { if (canSave) saveEntry(editing, true); back(); }}
+          <button onClick={() => void finishWriting(editing, writeFrom === 'read')} disabled={saving || pendingAttachments > 0} aria-label={A('عودة','Back')}
             className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer flex-shrink-0"
             style={{ background: tk.chipBg, border: `1px solid ${tk.chipBorder}` }}>
             <Icon name="arrow-left" sz={18} col={tk.ink}/>
@@ -2071,7 +2098,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
         </div>
 
         {/* ── Voice note banner — shown when a recording is attached ── */}
-        {editing.voiceNoteId != null && (
+        {editing.voiceNote != null && (
           <div className="flex-shrink-0 mx-4 mb-2 px-3 py-2.5 rounded-2xl flex flex-col gap-2 relative z-20"
             style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.25)' }}>
             <div className="flex items-center gap-2">
@@ -2084,7 +2111,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
               <button onClick={removeVoiceNote} className="text-[12px] font-black px-2 py-1 rounded-lg cursor-pointer"
                 style={{ color: '#E24B4A' }}>🗑</button>
             </div>
-            <VoiceNotePlayer id={editing.voiceNoteId}/>
+            <VoiceNotePlayer note={editing.voiceNote}/>
           </div>
         )}
 
@@ -2092,13 +2119,16 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
         <input ref={imageInputRef} type="file" accept="image/*" multiple hidden
           onChange={e => { addImages(e.target.files); e.currentTarget.value = ''; }} />
 
-        {/* ── Bottom action bar: Tools · Mood & Type, then Save Entry ──
-             The editor is nested in <main> (z-1), so the app's bottom tab bar
-             (z-50, ~78px tall) draws over this bar and would clip the buttons.
-             Pad the bottom past the tab bar + device safe area so Tools/Mood
-             and Save sit clear of it and stay easy to tap. */}
+        {(saveFailed || attachmentError) && (
+          <p role="alert" className="relative z-10 mx-4 my-2 rounded-lg bg-red-950 p-3 text-sm text-white">
+            {saveFailed ? <>
+              Your changes could not be saved. Your editor is still open so you can retry or copy your text.
+              {storageError && <span className="block mt-1">{storageError}</span>}
+            </> : attachmentError}
+          </p>
+        )}
         <div className="flex-shrink-0 px-4 pt-2 flex flex-col gap-2.5 relative z-20"
-          style={{ borderTop: `1px solid ${tk.borderCol}`, paddingBottom: 'calc(82px + env(safe-area-inset-bottom))' }}>
+          style={{ borderTop: `1px solid ${tk.borderCol}`, paddingBottom: 'calc(12px + env(safe-area-inset-bottom))' }}>
           <div className="flex gap-2.5">
             <button onClick={() => setShowMoodSheet(true)}
               className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl font-black cursor-pointer active:scale-[0.98] transition-transform"
@@ -2106,8 +2136,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
               🪞 {A('الحالة والنوع','Mood & Type')}
             </button>
           </div>
-          <button onClick={() => saveEntry(editing)}
-            disabled={!canSave}
+          <button onClick={() => void finishWriting(editing)}
+            disabled={!canSave || saving || pendingAttachments > 0}
             className="w-full py-3.5 rounded-2xl font-black cursor-pointer active:scale-[0.98] transition-transform"
             style={{
               background: canSave ? entryType.color : tk.chipBg,
@@ -2116,7 +2146,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
               opacity: canSave ? 1 : 0.5, fontSize: 15,
               boxShadow: canSave ? `0 4px 16px ${entryType.color}44` : 'none',
             }}>
-            {entryType.emoji} {A('حفظ','Save Entry')}
+            {saving ? 'Saving…' : pendingAttachments > 0 ? 'Adding attachments…' : `${entryType.emoji} ${A('حفظ', 'Save Entry')}`}
           </button>
         </div>
 
@@ -2167,10 +2197,9 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
               style={{ background: tk.chipBg, border: `1px solid ${tk.chipBorder}` }}>
               {jbg.emoji}
             </button>
-            <button onClick={() => {
-                const e = entries.find(x => x.id === editing.id);
-                if (e) onChangeState({ journalEntries: entries.map(x => x.id === editing.id ? { ...x, isFavorite: !x.isFavorite } : x) });
-                setEditing(p => p ? { ...p, isFavorite: !p.isFavorite } : p);
+            <button onClick={async () => {
+                const saved = await onChangeState(latest => ({ journalEntries: latest.journalEntries.map(x => x.id === editing.id ? { ...x, isFavorite: !x.isFavorite } : x) }));
+                if (saved) setEditing(p => p?.id === editing.id ? { ...p, isFavorite: !p.isFavorite } : p);
               }}
               className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer text-base"
               style={{ background: tk.chipBg, border: `1px solid ${tk.chipBorder}` }}>
@@ -2219,13 +2248,13 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
                 ))}
               </div>
             ) : null}
-            {editing.voiceNoteId != null && (
+            {editing.voiceNote != null && (
               <div className="mb-4 px-3 py-3 rounded-xl flex flex-col gap-2"
                 style={{ background: `${accentC}08`, border: `1px solid ${accentC}25` }}>
                 <div className="text-[12px] font-black flex items-center gap-1.5" style={{ color: accentC }}>
                   🎙️ Voice note {editing.voiceDurationSec != null ? `· ${fmtElapsed(editing.voiceDurationSec)}` : ''}
                 </div>
-                <VoiceNotePlayer id={editing.voiceNoteId}/>
+                <VoiceNotePlayer note={editing.voiceNote}/>
               </div>
             )}
             {editing.tags.length > 0 && (
@@ -2280,9 +2309,9 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     const last30 = Array.from({ length: 30 }).map((_, i) => {
       const d = new Date();
       d.setDate(d.getDate() - (29 - i));
-      const ymd   = d.toISOString().slice(0, 10);
-      const count = entries.filter(e => e.createdAt.slice(0, 10) === ymd).length;
-      const mood  = entries.find(e => e.createdAt.slice(0, 10) === ymd)?.mood;
+      const ymd   = localDay(d);
+      const count = entries.filter(e => entryDay(e) === ymd).length;
+      const mood  = entries.find(e => entryDay(e) === ymd)?.mood;
       return { ymd, count, mood, label: d.getDate().toString() };
     });
 
@@ -2388,8 +2417,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // ════════════════════════════════════════════════════════════════════════
   const nowHour = new Date().getHours();
   const timeEmoji = nowHour < 5 ? '🌌' : nowHour < 12 ? '☀️' : nowHour < 17 ? '🌤️' : nowHour < 20 ? '🌇' : '🌙';
-  const todayYmd = new Date().toISOString().slice(0, 10);
-  const wroteToday = entries.some(e => e.createdAt.slice(0, 10) === todayYmd);
+  const todayYmd = localDay();
+  const wroteToday = entries.some(e => entryDay(e) === todayYmd);
   const hookLine = wroteToday
     ? A(`✅ صفحة اليوم جاهزة${streak > 1 ? ` — سلسلة ${streak} أيام!` : ''}`, `✅ Today's page is done${streak > 1 ? ` — ${streak}-day streak!` : '. Nice.'}`)
     : streak > 0
@@ -2400,8 +2429,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
 
   const last7 = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() - (6 - i));
-    const ymd = d.toISOString().slice(0, 10);
-    return { ymd, has: entries.some(e => e.createdAt.slice(0, 10) === ymd), isToday: i === 6, dow: fmtDate(lang, d, { weekday: 'narrow' }) };
+    const ymd = localDay(d);
+    return { ymd, has: entries.some(e => entryDay(e) === ymd), isToday: i === 6, dow: fmtDate(lang, d, { weekday: 'narrow' }) };
   });
 
   const EMPTY_LINES = [
@@ -2432,13 +2461,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
 
         {/* Header — translucent, matches the chosen scene */}
         <div className="flex items-center gap-3 px-4 pt-4 pb-3 flex-shrink-0">
-          <button id="hamburger-btn" onClick={onMenuOpen} aria-label={A('القائمة','Menu')}
-            className="w-10 h-10 rounded-xl flex flex-col justify-center items-center gap-[5px] cursor-pointer flex-shrink-0 active:scale-95 backdrop-blur-sm"
-            style={{ background: hdrTk.chipBg, border: `1px solid ${hdrTk.chipBorder}` }}>
-            <span className="block w-4.5 h-[2px] rounded-full" style={{ background: hdrTk.ink }}/>
-            <span className="block w-3.5 h-[2px] rounded-full" style={{ background: hdrTk.ink }}/>
-            <span className="block w-4.5 h-[2px] rounded-full" style={{ background: hdrTk.ink }}/>
-          </button>
+          <div className="w-10 shrink-0" aria-hidden="true"/>
           <div className="flex-1 flex items-center justify-center gap-1.5 min-w-0">
             <div className="w-5 h-5 rounded-md bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 flex items-center justify-center flex-shrink-0">
               <Icon name="notebook" sz={11} col="#8B5CF6"/>
@@ -2514,7 +2537,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
                         index={cardIndex}
                         onRead={() => { setEditing(entry); setView('read'); }}
                         onEdit={() => { setWriteFrom('list'); setEditing(entry); setView('write'); }}
-                        onToggleFav={() => onChangeState({ journalEntries: entries.map(x => x.id === entry.id ? { ...x, isFavorite: !x.isFavorite } : x) })}
+                        onToggleFav={() => void onChangeState(latest => ({ journalEntries: latest.journalEntries.map(x => x.id === entry.id ? { ...x, isFavorite: !x.isFavorite } : x) }))}
                       />
                     );
                   })}
