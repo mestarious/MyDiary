@@ -24,26 +24,24 @@ export async function saveAudio(id: number, blob: Blob): Promise<void> {
   return txPromise(tx);
 }
 
-/** Returns a revocable object URL, or null if not found. Caller must revoke when done. */
-export async function getAudioUrl(id: number): Promise<string | null> {
+export async function getAudioBlob(id: number): Promise<Blob | null> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx  = db.transaction(STORE, 'readonly');
-    const req = tx.objectStore(STORE).get(id);
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(id);
     req.onsuccess = () => {
       const val = req.result;
-      if (!val) { resolve(null); return; }
-      if (val instanceof Blob) {
-        resolve(URL.createObjectURL(val));
-      } else if (val?.buffer instanceof ArrayBuffer) {
-        const blob = new Blob([val.buffer], { type: val.type || 'audio/webm' });
-        resolve(URL.createObjectURL(blob));
-      } else {
-        resolve(null);
-      }
+      if (val instanceof Blob) resolve(val);
+      else if (val?.buffer instanceof ArrayBuffer) resolve(new Blob([val.buffer], { type: val.type || 'audio/webm' }));
+      else resolve(null);
     };
     req.onerror = () => reject(req.error);
   });
+}
+
+/** Returns a revocable object URL, or null if not found. Caller must revoke when done. */
+export async function getAudioUrl(id: number): Promise<string | null> {
+  const blob = await getAudioBlob(id);
+  return blob ? URL.createObjectURL(blob) : null;
 }
 
 export async function deleteAudio(id: number): Promise<void> {

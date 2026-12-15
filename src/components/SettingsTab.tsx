@@ -5,6 +5,9 @@ import { localYmd } from '../utils';
 import { ACCENT, palette } from '../theme';
 import { PinModal } from './PinModal';
 import { ConfirmDialog } from './ConfirmDialog';
+import { RecoveryModal } from './RecoveryModal';
+import { hasPin, checkPin, pinFields, hashRecovery, newSalt, clearedPin, wipeAllData } from '../security';
+import { getAudioBlob, saveAudio } from '../utils/audioStorage';
 
 interface Props {
   state: AppState;
@@ -20,7 +23,10 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
   const [pinScreen, setPinScreen]       = useState<PinScreen>(null);
   const [nameInput, setNameInput]       = useState('');
   const [showNameEdit, setShowNameEdit] = useState(false);
-  const [pendingRestore, setPendingRestore] = useState<AppState | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<{ data: AppState; voice: Record<string, string> } | null>(null);
+  const [pendingPin, setPendingPin]     = useState<string | null>(null);
+  const [recoveryEdit, setRecoveryEdit] = useState(false);
+  const pinOn = hasPin(state);
   const [confirmWipe, setConfirmWipe]   = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -51,8 +57,14 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
     </span>
   );
 
-  function exportBackup() {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  async function exportBackup() {
+    const voiceNotes: Record<string, string> = {};
+    for (const e of state.journalEntries || []) {
+      if (e.voiceNoteId == null) continue;
+      const b = await getAudioBlob(e.voiceNoteId).catch(() => null);
+      if (b) voiceNotes[e.voiceNoteId] = await new Promise<string>(r => { const fr = new FileReader(); fr.onload = () => r(fr.result as string); fr.readAsDataURL(b); });
+    }
+    const blob = new Blob([JSON.stringify({ ...state, voiceNotes }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `my-diary-backup-${localYmd()}.json`;
@@ -68,18 +80,31 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       const data = JSON.parse(await file.text());
       const ok = data && Array.isArray(data.journalEntries) && data.journalEntries.every((x: any) =>
         x && typeof x.id === 'number' && typeof x.createdAt === 'string' && typeof x.body === 'string' && Array.isArray(x.tags));
-      if (!ok) throw new Error('invalid backup');
-      setPendingRestore({ ...defaultState, ...data, theme: data.theme === 'light' ? 'light' : 'dark' });
+      const voice = data.voiceNotes ?? {};
+      const voiceOk = typeof voice === 'object' && Object.entries(voice).every(([k, v]) => /^\d+$/.test(k) && typeof v === 'string' && v.startsWith('data:audio/'));
+      if (!ok || !voiceOk) throw new Error('invalid backup');
+      delete data.voiceNotes;
+      setPendingRestore({ data: { ...defaultState, ...data, theme: data.theme === 'light' ? 'light' : 'dark' }, voice });
     } catch {
       alert("That file isn't a valid My Diary backup.");
     }
   }
 
-  async function wipeAll() {
-    localStorage.clear();
-    const dbs = await indexedDB.databases?.().catch(() => []) ?? [];
-    await Promise.all(dbs.map(d => d.name && new Promise(r => { const q = indexedDB.deleteDatabase(d.name!); q.onsuccess = q.onerror = q.onblocked = r; })));
-    location.reload();
+  async function restore() {
+    const { data, voice } = pendingRestore!;
+    try {
+      for (const [id, url] of Object.entries(voice)) await saveAudio(Number(id), await (await fetch(url)).blob());
+    } catch {
+      alert('Some voice notes could not be restored. Your entries were still restored.');
+    }
+    onChangeState(data);
+    setPendingRestore(null);
+  }
+
+  async function savePinWithRecovery(pin: string, items: { q: string; answer: string }[]) {
+    const salt = newSalt();
+    onChangeState({ ...(await pinFields(pin, salt)), recovery: await hashRecovery(salt, items) });
+    setPendingPin(null);
   }
 
   const initial = (state.name || '').trim().charAt(0).toUpperCase() || '✍️';
@@ -102,8 +127,10 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       </button>
 
       <Section title="Privacy & look">
-        <Row icon="🔒" tint="rgba(139,92,246,0.18)" label="Passcode lock" value={state.pin ? 'On' : 'Off'}
-          onClick={() => setPinScreen(state.pin ? 'change' : 'set')} />
+        <Row icon="🔒" tint="rgba(139,92,246,0.18)" label="Passcode lock" value={pinOn ? 'On' : 'Off'}
+          onClick={() => setPinScreen(pinOn ? 'change' : 'set')} />
+        {pinOn && <Row icon="🛟" tint="rgba(29,158,117,0.18)" label="Recovery questions" value={state.recovery?.length ? 'Set' : 'Not set'}
+          onClick={() => setRecoveryEdit(true)} />}
         <Row icon={dark ? '🌙' : '☀️'} tint="rgba(250,199,117,0.18)" label="Dark mode" last
           onClick={() => onChangeState({ theme: dark ? 'light' : 'dark' })} right={<Toggle on={dark} />} />
       </Section>
@@ -116,26 +143,45 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onRestoreFile} />
 
       <div style={{ textAlign: 'center', fontSize: 12, color: p.faint, margin: '24px 24px 0', lineHeight: 1.5 }}>
-        Your diary is stored only on this device.<br />Backups include text and photos, not voice notes.
+        Your diary is stored only on this device.<br />Backups include text, photos and voice notes.
       </div>
 
       {pinScreen && (
-        <PinModal mode={pinScreen} dark={dark} currentPin={state.pin}
-          onSuccess={newPin => { onChangeState({ pin: newPin }); setPinScreen(null); }}
+        <PinModal mode={pinScreen} dark={dark} verify={pin => checkPin(state, pin)}
+          onSuccess={async newPin => {
+            setPinScreen(null);
+            if (newPin === undefined) onChangeState(clearedPin);
+            else if (state.recovery?.length && state.pinSalt) onChangeState(await pinFields(newPin, state.pinSalt));
+            else setPendingPin(newPin);
+          }}
           onCancel={() => setPinScreen(null)} />
+      )}
+
+      {pendingPin && (
+        <RecoveryModal mode="setup" dark={dark} onCancel={() => setPendingPin(null)}
+          onDone={items => savePinWithRecovery(pendingPin, items)} />
+      )}
+
+      {recoveryEdit && (
+        <RecoveryModal mode="setup" dark={dark} onCancel={() => setRecoveryEdit(false)}
+          onDone={async items => {
+            const salt = state.pinSalt ?? newSalt();
+            onChangeState({ pinSalt: salt, recovery: await hashRecovery(salt, items) });
+            setRecoveryEdit(false);
+          }} />
       )}
 
       {pendingRestore && (
         <ConfirmDialog title="Restore backup?" confirmLabel="Restore"
-          message={`This replaces your current diary with ${pendingRestore.journalEntries.length} entries from the backup.`}
-          onConfirm={() => { onChangeState(pendingRestore); setPendingRestore(null); }}
+          message={`This replaces your current diary with ${pendingRestore.data.journalEntries.length} entries from the backup.`}
+          onConfirm={restore}
           onCancel={() => setPendingRestore(null)} />
       )}
 
       {confirmWipe && (
         <ConfirmDialog title="Delete everything?" confirmLabel="Delete all"
           message="All entries, photos, voice notes and settings will be permanently erased. Make a backup first if you want to keep them."
-          onConfirm={wipeAll} onCancel={() => setConfirmWipe(false)} />
+          onConfirm={wipeAllData} onCancel={() => setConfirmWipe(false)} />
       )}
 
       {showNameEdit && (

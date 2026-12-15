@@ -4,14 +4,15 @@ import { ACCENT, palette } from '../theme';
 interface Props {
   mode: 'set' | 'change' | 'lock';
   dark: boolean;
-  currentPin?: string;
+  verify?: (pin: string) => Promise<boolean>;
+  onForgot?: () => void;
   onSuccess: (newPin?: string) => void;
   onCancel?: () => void;
 }
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
 
-export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, onCancel }) => {
+export const PinModal: React.FC<Props> = ({ mode, dark, verify, onSuccess, onCancel, onForgot }) => {
   const [step, setStep]       = useState<'verify' | 'enter' | 'confirm'>(
     mode === 'change' ? 'verify' : mode === 'lock' ? 'verify' : 'enter'
   );
@@ -43,9 +44,9 @@ export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, o
     setInput(next);
     if (next.length < 4) return;
 
-    setTimeout(() => {
+    setTimeout(async () => {
       if (step === 'verify') {
-        if (next === currentPin) {
+        if (verify && await verify(next)) {
           if (mode === 'lock') { onSuccess(); return; }
           setStep('enter');
         } else {
@@ -138,6 +139,12 @@ export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, o
           )
         ))}
       </div>
+
+      {mode === 'lock' && onForgot && (
+        <button onClick={onForgot} style={{
+          marginTop: 28, background: 'none', border: 'none', color: accent, fontSize: 14, cursor: 'pointer', fontWeight: 600,
+        }}>Forgot PIN?</button>
+      )}
 
       {/* Remove PIN option in change mode after verify */}
       {mode === 'change' && step === 'enter' && (

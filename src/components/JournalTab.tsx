@@ -23,6 +23,7 @@ interface JournalProps {
   onMenuOpen:    () => void;
   triggerNew?:   number;
   onViewChange?: (view: string) => void;
+  openEntry?:    { id: number; n: number };
 }
 
 // ── 20 Curated Fonts ──────────────────────────────────────────────────────
@@ -1205,7 +1206,7 @@ const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
 };
 
 // ────────────────────────────────────────────────────────────────────────
-export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNavigate, onMenuOpen, triggerNew, onViewChange }) => {
+export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNavigate, onMenuOpen, triggerNew, onViewChange, openEntry }) => {
   type View = 'list' | 'write' | 'read' | 'insights';
   const lang = ((state as any).language || 'en') as LangCode;
   const T = (key: Parameters<typeof t>[1]) => t(lang, key);
@@ -1388,6 +1389,11 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // when they go back to the list, read, or insights views — and also stops
   // if they pick a manual writing sound (so the two never overlap).
   // Open FAB menu when the parent nav FAB triggers a new entry
+  useEffect(() => {
+    const e = openEntry && entries.find(x => x.id === openEntry.id);
+    if (e) { setEditing(e); setView('read'); }
+  }, [openEntry?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const prevTrigger = useRef(triggerNew ?? 0);
   useEffect(() => {
     if ((triggerNew ?? 0) > prevTrigger.current) {

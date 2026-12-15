@@ -6,6 +6,9 @@ import { CalendarTab } from './components/CalendarTab';
 import { InsightsTab } from './components/InsightsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PinModal } from './components/PinModal';
+import { RecoveryModal } from './components/RecoveryModal';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { hasPin, checkPin, checkRecovery, pinFields, newSalt, wipeAllData } from './security';
 import { ACCENT, ACCENT_GRAD, palette } from './theme';
 
 const STORAGE_KEY = 'mydiary_state';
@@ -33,7 +36,9 @@ export default function App() {
   const [tab, setTab]               = useState<Tab>('diary');
   const [triggerNew, setTriggerNew] = useState(0);
   const [journalView, setJournalView] = useState('list');
-  const [locked, setLocked]         = useState(() => !!loadState().pin);
+  const [locked, setLocked]         = useState(() => hasPin(loadState()));
+  const [recover, setRecover]       = useState<null | 'answer' | 'newpin'>(null);
+  const [openEntry, setOpenEntry]   = useState<{ id: number; n: number }>();
   const saveWarned = useRef(false);
 
   const dark = state.theme === 'dark';
@@ -51,10 +56,16 @@ export default function App() {
 
   // Re-lock whenever the app is sent to the background.
   useEffect(() => {
-    const onHide = () => { if (document.hidden && state.pin) setLocked(true); };
+    const pinOn = hasPin(state);
+    const onHide = () => { if (document.hidden && pinOn) setLocked(true); };
     document.addEventListener('visibilitychange', onHide);
     return () => document.removeEventListener('visibilitychange', onHide);
-  }, [state.pin]);
+  }, [state]);
+
+  // Migrate a legacy plain-text PIN to a salted hash.
+  useEffect(() => {
+    if (state.pin && !state.pinHash) pinFields(state.pin, state.pinSalt ?? newSalt()).then(f => setState(s => ({ ...s, ...f })));
+  }, [state.pin, state.pinHash, state.pinSalt]);
 
   useEffect(() => {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
@@ -66,12 +77,33 @@ export default function App() {
     setState(s => ({ ...s, ...update }));
   }, []);
 
-  const startNew = useCallback(() => { setTab('diary'); setTriggerNew(n => n + 1); }, []);
+  const startNew = useCallback(() => { setTab('diary'); setOpenEntry(undefined); setTriggerNew(n => n + 1); }, []);
 
-  if (locked && state.pin) {
+  const openFromCalendar = useCallback((id: number) => { setTab('diary'); setOpenEntry(o => ({ id, n: (o?.n ?? 0) + 1 })); }, []);
+
+  if (locked && hasPin(state)) {
     return (
       <div style={{ height: '100dvh', maxWidth: 480, margin: '0 auto', background: p.bg }}>
-        <PinModal mode="lock" dark={dark} currentPin={state.pin} onSuccess={() => setLocked(false)} />
+        {recover !== 'newpin' && <PinModal mode="lock" dark={dark} verify={pin => checkPin(state, pin)} onSuccess={() => setLocked(false)}
+          onForgot={() => setRecover('answer')} />}
+        {recover === 'answer' && (state.recovery?.length ? (
+          <RecoveryModal mode="answer" dark={dark} questions={state.recovery.map(r => r.q)}
+            onCheck={answers => checkRecovery(state, answers)}
+            onVerified={() => setRecover('newpin')} onCancel={() => setRecover(null)} />
+        ) : (
+          <ConfirmDialog title="No recovery questions" confirmLabel="Erase everything"
+            message="Recovery questions were never set for this PIN, so it can't be reset. The only way back in is to erase all diary data on this device."
+            onConfirm={wipeAllData} onCancel={() => setRecover(null)} />
+        ))}
+        {recover === 'newpin' && (
+          <PinModal mode="set" dark={dark} onCancel={() => setRecover(null)}
+            onSuccess={async pin => {
+              if (!pin) return;
+              const f = await pinFields(pin, state.pinSalt!);
+              setState(s => ({ ...s, ...f }));
+              setRecover(null); setLocked(false);
+            }} />
+        )}
       </div>
     );
   }
@@ -80,7 +112,7 @@ export default function App() {
     const active = tab === id;
     const col = active ? ACCENT : p.faint;
     return (
-      <button key={id} onClick={() => setTab(id)} aria-label={NAV_LABELS[id]} aria-current={active ? 'page' : undefined}
+      <button key={id} onClick={() => { setTab(id); setOpenEntry(undefined); }} aria-label={NAV_LABELS[id]} aria-current={active ? 'page' : undefined}
         style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
                  background: 'none', border: 'none', cursor: 'pointer', padding: '8px 0', WebkitTapHighlightColor: 'transparent' }}>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={col} strokeWidth={active ? 2.2 : 1.8}
@@ -103,9 +135,10 @@ export default function App() {
             onMenuOpen={() => setTab('settings')}
             triggerNew={triggerNew}
             onViewChange={setJournalView}
+            openEntry={openEntry}
           />
         )}
-        {tab === 'calendar' && <CalendarTab state={state} onNew={startNew} />}
+        {tab === 'calendar' && <CalendarTab state={state} onNew={startNew} onOpen={openFromCalendar} />}
         {tab === 'insights' && <InsightsTab state={state} onNew={startNew} />}
         {tab === 'settings' && <SettingsTab state={state} onChangeState={onChangeState} />}
       </div>

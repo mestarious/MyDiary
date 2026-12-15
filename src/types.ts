@@ -63,5 +63,8 @@ export interface AppState {
   journalFont?: string;
   journalBgId?: string;
   name?: string;
-  pin?: string;
+  pin?: string;        // legacy plain PIN, migrated to pinHash on launch
+  pinHash?: string;
+  pinSalt?: string;
+  recovery?: { q: string; hash: string }[];
 }

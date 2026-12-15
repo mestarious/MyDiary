@@ -6,11 +6,12 @@ import { ACCENT, MOOD_EMOJI, palette } from '../theme';
 interface Props {
   state: AppState;
   onNew: () => void;
+  onOpen: (id: number) => void;
 }
 
 const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
-export const CalendarTab: React.FC<Props> = ({ state, onNew }) => {
+export const CalendarTab: React.FC<Props> = ({ state, onNew, onOpen }) => {
   const dark = state.theme === 'dark';
   const p = palette(dark);
   const today = new Date();
@@ -95,7 +96,7 @@ export const CalendarTab: React.FC<Props> = ({ state, onNew }) => {
       ) : (
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {dayEntries.map(e => (
-            <div key={e.id} style={{ borderRadius: 16, padding: '12px 14px', background: p.card, border: `1px solid ${p.border}`, display: 'flex', gap: 12, alignItems: 'center' }}>
+            <button key={e.id} onClick={() => onOpen(e.id)} style={{ borderRadius: 16, padding: '12px 14px', background: p.card, border: `1px solid ${p.border}`, display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', cursor: 'pointer', width: '100%' }}>
               <span style={{ fontSize: 24 }}>{e.mood ? MOOD_EMOJI[e.mood] : '📝'}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: p.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.title || e.body.slice(0, 60) || 'Untitled'}</div>
@@ -103,7 +104,8 @@ export const CalendarTab: React.FC<Props> = ({ state, onNew }) => {
                   {new Date(e.createdAt).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })} · {e.wordCount} words
                 </div>
               </div>
-            </div>
+              <span style={{ color: p.faint, fontSize: 20 }}>›</span>
+            </button>
           ))}
         </div>
       )}
