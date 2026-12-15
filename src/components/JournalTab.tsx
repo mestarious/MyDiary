@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { AppState, JournalEntry, JournalMood } from '../types';
 import { Icon } from './Icons';
 import { ConfirmDialog } from './ConfirmDialog';
-import { getTodayYMD } from '../utils';
+import { getTodayYMD, localYmd, calcStreak } from '../utils';
 import { playCoinSound, startFocusSound, stopFocusSound } from '../utils/audio';
 import { startJournalAmbience, stopJournalAmbience, type AmbienceKind } from '../utils/journalAmbience';
 import { t, arHelper, numHelper, uiLang, fmtDate, type LangCode } from '../i18n';
@@ -22,6 +22,7 @@ interface JournalProps {
   onNavigate:    (screen: any) => void;
   onMenuOpen:    () => void;
   triggerNew?:   number;
+  onViewChange?: (view: string) => void;
 }
 
 // ── 20 Curated Fonts ──────────────────────────────────────────────────────
@@ -222,17 +223,6 @@ function fmt(iso: string) {
 }
 function fmtSm(iso: string) {
   return fmtDate(uiLang(), iso, { weekday: 'short', month: 'short', day: 'numeric' });
-}
-function calcStreak(entries: JournalEntry[]) {
-  const dates = [...new Set(entries.map(e => e.createdAt.slice(0, 10)))].sort().reverse();
-  let streak = 0;
-  const today = new Date();
-  for (let i = 0; i < 365; i++) {
-    const ymd = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
-    if (dates.includes(ymd)) streak++;
-    else if (i > 0) break;
-  }
-  return streak;
 }
 function fmtElapsed(s: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1050,7 +1040,10 @@ const EntryCard: React.FC<{
   onRead:      () => void;
   onEdit:      () => void;
   onToggleFav: () => void;
-}> = ({ entry, index = 0, onRead, onEdit, onToggleFav }) => {
+  light?:      boolean;
+}> = ({ entry, index = 0, onRead, onEdit, onToggleFav, light }) => {
+  const ink = light ? '#111827' : '#ffffff';
+  const inkA = (a: number) => light ? `rgba(17,24,39,${a + 0.2})` : `rgba(255,255,255,${a})`;
   const mood    = MOODS.find(m => m.id === entry.mood);
   const type    = ENTRY_TYPES.find(t => t.id === (entry as any).entryType);
   const preview = entry.body.replace(/\n/g,' ').trim().slice(0, 110) || (entry.voiceNoteId != null ? '🎙️ Voice note' : '');
@@ -1061,7 +1054,8 @@ const EntryCard: React.FC<{
   const [justFav, setJustFav] = useState(false);
 
   return (
-    <div className="relative bg-[#0e0e0e] border border-white/8 rounded-2xl overflow-hidden active:scale-[0.99] transition-all" onClick={onRead}>
+    <div className="relative rounded-2xl overflow-hidden active:scale-[0.99] transition-all cursor-pointer" onClick={onRead}
+      style={{ background: light ? '#f5f5f8' : '#111114', border: `1px solid ${light ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.07)'}` }}>
       <div className="absolute left-0 top-0 bottom-0 w-1 rounded-l-2xl" style={{ background: accentCol }}/>
       <div className="pl-4 pr-4 pt-3.5 pb-3">
         <div className="flex items-start gap-2 mb-2">
@@ -1081,16 +1075,15 @@ const EntryCard: React.FC<{
                   {type.emoji} {type.label}
                 </span>
               )}
-              {entry.isFavorite && <span className="text-xs">⭐</span>}
               {entry.voiceNoteId != null && <span className="text-xs">🎙️</span>}
               {entry.isDraft && <span className="text-[12px] font-black text-[#FAC775] bg-[#FAC775]/10 px-1.5 py-0.5 rounded">{L('DRAFT', 'مسودة')}</span>}
             </div>
             {entry.title
-              ? <div className="font-black text-sm text-white leading-tight truncate" style={{ fontFamily: entryFont }}>{entry.title}</div>
-              : <div className="text-xs text-white/50 leading-relaxed line-clamp-2" style={{ fontFamily: entryFont }}>{preview}</div>
+              ? <div className="font-black text-sm leading-tight truncate" style={{ fontFamily: entryFont, color: ink }}>{entry.title}</div>
+              : <div className="text-xs leading-relaxed line-clamp-2" style={{ fontFamily: entryFont, color: inkA(0.5) }}>{preview}</div>
             }
             {entry.title && preview && (
-              <div className="text-[12px] text-white/40 mt-1 leading-relaxed line-clamp-2" style={{ fontFamily: entryFont }}>{preview}</div>
+              <div className="text-[12px] mt-1 leading-relaxed line-clamp-2" style={{ fontFamily: entryFont, color: inkA(0.45) }}>{preview}</div>
             )}
           </div>
           <div className="flex flex-col items-end gap-1.5 flex-shrink-0 ml-1">
@@ -1114,9 +1107,9 @@ const EntryCard: React.FC<{
         </div>
         <div className="flex items-center gap-2">
           {entry.tags.slice(0, 2).map(tag => (
-            <span key={tag} className="text-[12px] text-white/35 font-bold">#{tag}</span>
+            <span key={tag} className="text-[12px] font-bold" style={{ color: inkA(0.35) }}>#{tag}</span>
           ))}
-          <span className="text-[12px] text-white/20 ml-auto">{fmtSm(entry.createdAt)} · {entry.wordCount}w</span>
+          <span className="text-[12px] ml-auto" style={{ color: inkA(0.3) }}>{fmtSm(entry.createdAt)} · {entry.wordCount}w</span>
         </div>
       </div>
     </div>
@@ -1212,7 +1205,7 @@ const VoiceNotePlayer: React.FC<{ id: number }> = ({ id }) => {
 };
 
 // ────────────────────────────────────────────────────────────────────────
-export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNavigate, onMenuOpen, triggerNew }) => {
+export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNavigate, onMenuOpen, triggerNew, onViewChange }) => {
   type View = 'list' | 'write' | 'read' | 'insights';
   const lang = ((state as any).language || 'en') as LangCode;
   const T = (key: Parameters<typeof t>[1]) => t(lang, key);
@@ -1223,6 +1216,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   const eLabel = (id: string) => { const e = ENTRY_TYPES_BASE.find(x => x.id === id); return e ? A(e.labelAr, e.labelEn) : id; };
 
   const [view, setView]         = useState<View>('list');
+  useEffect(() => { onViewChange?.(view); }, [view, onViewChange]);
   // Writing is full-screen: tell App to drop the tab bar while it is open.
   useEffect(() => {
     const say = (on: boolean) => window.dispatchEvent(new CustomEvent('m360:journalWriting', { detail: on }));
@@ -1357,7 +1351,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
 
   const entries: JournalEntry[] = state.journalEntries || [];
-  const streak = calcStreak(entries);
+  const streak = calcStreak(entries.map(e => e.createdAt));
 
   const todayPrompt = PROMPTS[new Date().getDate() % PROMPTS.length];
 
@@ -2280,9 +2274,9 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
     const last30 = Array.from({ length: 30 }).map((_, i) => {
       const d = new Date();
       d.setDate(d.getDate() - (29 - i));
-      const ymd   = d.toISOString().slice(0, 10);
-      const count = entries.filter(e => e.createdAt.slice(0, 10) === ymd).length;
-      const mood  = entries.find(e => e.createdAt.slice(0, 10) === ymd)?.mood;
+      const ymd   = localYmd(d);
+      const count = entries.filter(e => localYmd(e.createdAt) === ymd).length;
+      const mood  = entries.find(e => localYmd(e.createdAt) === ymd)?.mood;
       return { ymd, count, mood, label: d.getDate().toString() };
     });
 
@@ -2388,8 +2382,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
   // ════════════════════════════════════════════════════════════════════════
   const nowHour = new Date().getHours();
   const timeEmoji = nowHour < 5 ? '🌌' : nowHour < 12 ? '☀️' : nowHour < 17 ? '🌤️' : nowHour < 20 ? '🌇' : '🌙';
-  const todayYmd = new Date().toISOString().slice(0, 10);
-  const wroteToday = entries.some(e => e.createdAt.slice(0, 10) === todayYmd);
+  const todayYmd = localYmd();
+  const wroteToday = entries.some(e => localYmd(e.createdAt) === todayYmd);
   const hookLine = wroteToday
     ? A(`✅ صفحة اليوم جاهزة${streak > 1 ? ` — سلسلة ${streak} أيام!` : ''}`, `✅ Today's page is done${streak > 1 ? ` — ${streak}-day streak!` : '. Nice.'}`)
     : streak > 0
@@ -2400,8 +2394,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
 
   const last7 = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() - (6 - i));
-    const ymd = d.toISOString().slice(0, 10);
-    return { ymd, has: entries.some(e => e.createdAt.slice(0, 10) === ymd), isToday: i === 6, dow: fmtDate(lang, d, { weekday: 'narrow' }) };
+    const ymd = localYmd(d);
+    return { ymd, has: entries.some(e => localYmd(e.createdAt) === ymd), isToday: i === 6, dow: fmtDate(lang, d, { weekday: 'narrow' }) };
   });
 
   const EMPTY_LINES = [
@@ -2514,6 +2508,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onNav
                         index={cardIndex}
                         onRead={() => { setEditing(entry); setView('read'); }}
                         onEdit={() => { setWriteFrom('list'); setEditing(entry); setView('write'); }}
+                        light={isLightMode}
                         onToggleFav={() => onChangeState({ journalEntries: entries.map(x => x.id === entry.id ? { ...x, isFavorite: !x.isFavorite } : x) })}
                       />
                     );

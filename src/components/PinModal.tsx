@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ACCENT, palette } from '../theme';
 
 interface Props {
   mode: 'set' | 'change' | 'lock';
@@ -19,13 +20,14 @@ export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, o
   const [error, setError]     = useState('');
   const [shake, setShake]     = useState(false);
 
-  const bg      = dark ? '#111' : '#fff';
-  const ink     = dark ? '#fff' : '#111';
-  const sub     = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)';
-  const dotFill = dark ? '#fff' : '#111';
-  const accent  = '#22c55e';
-  const keyBg   = dark ? '#1e1e1e' : '#f0f0f0';
-  const keyInk  = dark ? '#fff' : '#111';
+  const p       = palette(dark);
+  const bg      = p.bg;
+  const ink     = p.ink;
+  const sub     = p.sub;
+  const dotFill = ACCENT;
+  const accent  = ACCENT;
+  const keyBg   = p.card;
+  const keyInk  = p.ink;
 
   useEffect(() => { setInput(''); setError(''); }, [step]);
 
@@ -88,7 +90,7 @@ export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, o
 
       <div style={{ fontSize: 15, fontWeight: 600, color: sub, marginBottom: 8 }}>{titles[step]}</div>
       <div style={{ fontSize: 22, fontWeight: 700, color: ink, marginBottom: 32 }}>
-        {step === 'verify' && mode !== 'lock' ? '🔐' : step === 'enter' ? '🔒' : '✅'}
+        {mode === 'lock' ? '📔' : step === 'verify' ? '🔐' : step === 'enter' ? '🔒' : '✅'}
       </div>
 
       {/* Dot indicators */}
@@ -107,10 +109,10 @@ export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, o
         `}</style>
         {[0,1,2,3].map(i => (
           <div key={i} style={{
-            width: 16, height: 16, borderRadius: '50%',
+            width: 14, height: 14, borderRadius: '50%', transform: i < input.length ? 'scale(1.15)' : 'none',
             background: i < input.length ? dotFill : 'transparent',
             border: `2px solid ${i < input.length ? dotFill : sub}`,
-            transition: 'background 0.15s',
+            transition: 'background 0.15s, transform 0.15s',
           }}/>
         ))}
       </div>
@@ -120,12 +122,12 @@ export const PinModal: React.FC<Props> = ({ mode, dark, currentPin, onSuccess, o
       )}
 
       {/* Number pad */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, width: '100%', maxWidth: 280, marginTop: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px 24px', width: '100%', maxWidth: 280, marginTop: 8 }}>
         {PAD.map((k, i) => (
           k === '' ? <div key={i}/> : (
             <button key={i} onClick={() => k !== '' && handleKey(k)}
               style={{
-                height: 68, borderRadius: 16,
+                width: 72, height: 72, justifySelf: 'center', borderRadius: '50%', boxShadow: k === '⌫' ? 'none' : `inset 0 0 0 1px ${p.border}`,
                 background: k === '⌫' ? 'transparent' : keyBg,
                 border: 'none', cursor: 'pointer',
                 fontSize: k === '⌫' ? 22 : 24, fontWeight: 600, color: keyInk,
