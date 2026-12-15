@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ACCENT, palette } from '../theme';
-import { RECOVERY_QUESTIONS, normalizeAnswer } from '../security';
+import { RECOVERY_QUESTIONS, normalizeAnswer, pinWaitMs, waitText } from '../security';
 
 type Props = { dark: boolean; onCancel: () => void } & (
   | { mode: 'setup'; onDone: (items: { q: string; answer: string }[]) => void | Promise<void> }
@@ -12,22 +12,25 @@ export const RecoveryModal: React.FC<Props> = (props) => {
   const p = palette(dark);
   const [qs, setQs] = useState<string[]>(props.mode === 'answer' ? props.questions : RECOVERY_QUESTIONS.slice(0, 3));
   const [answers, setAnswers] = useState<string[]>(qs.map(() => ''));
+  const [own, setOwn] = useState<boolean[]>(qs.map(() => false)); // "write my own question" per row
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const setAt = <T,>(arr: T[], i: number, v: T) => arr.map((x, j) => (j === i ? v : x));
-  const ready = answers.every(a => normalizeAnswer(a).length >= 2) && new Set(qs).size === qs.length;
+  const OWN = '__own__';
+  const ready = answers.every(a => normalizeAnswer(a).length >= 2) && qs.every(q => q.trim().length >= 4)
+    && new Set(qs.map(q => q.trim().toLowerCase())).size === qs.length;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!ready || busy) return;
     setBusy(true); setError('');
     if (props.mode === 'setup') {
-      await props.onDone(qs.map((q, i) => ({ q, answer: answers[i] })));
+      await props.onDone(qs.map((q, i) => ({ q: q.trim(), answer: answers[i] })));
     } else if (await props.onCheck(answers)) {
       props.onVerified();
     } else {
-      setError("Those answers don't match. Check spelling and try again.");
+      setError(pinWaitMs() > 0 ? waitText(pinWaitMs()) : "Those answers don't match. Check spelling and try again.");
     }
     setBusy(false);
   }
@@ -48,19 +51,31 @@ export const RecoveryModal: React.FC<Props> = (props) => {
         </div>
         <div style={{ fontSize: 14, color: p.sub, textAlign: 'center', margin: '6px 0 22px', lineHeight: 1.45 }}>
           {props.mode === 'setup'
-            ? "Pick 3 favourite things you know well. If you forget your PIN, answering them lets you set a new one."
+            ? "Pick or write 3 questions that people close to you can't guess. If you forget your PIN, answering them lets you set a new one."
             : 'Answer your 3 recovery questions to set a new PIN.'}
         </div>
 
         {qs.map((q, i) => (
           <div key={i} style={{ background: p.card, border: `1px solid ${p.border}`, borderRadius: 16, padding: 14, marginBottom: 12 }}>
             {props.mode === 'setup' ? (
-              <select value={q} aria-label={`Question ${i + 1}`} onChange={e => setQs(setAt(qs, i, e.target.value))}
-                style={{ ...field, marginBottom: 10, fontWeight: 600 }}>
-                {RECOVERY_QUESTIONS.map(opt => (
-                  <option key={opt} value={opt} disabled={opt !== q && qs.includes(opt)}>{opt}</option>
-                ))}
-              </select>
+              <>
+                <select value={own[i] ? OWN : q} aria-label={`Question ${i + 1}`}
+                  onChange={e => {
+                    const mine = e.target.value === OWN;
+                    setOwn(setAt(own, i, mine));
+                    setQs(setAt(qs, i, mine ? '' : e.target.value));
+                  }}
+                  style={{ ...field, marginBottom: 10, fontWeight: 600 }}>
+                  {RECOVERY_QUESTIONS.map(opt => (
+                    <option key={opt} value={opt} disabled={opt !== q && qs.includes(opt)}>{opt}</option>
+                  ))}
+                  <option value={OWN}>Write my own question…</option>
+                </select>
+                {own[i] && (
+                  <input value={q} onChange={e => setQs(setAt(qs, i, e.target.value))} aria-label={`Your question ${i + 1}`}
+                    placeholder="A question only you can answer" autoComplete="off" maxLength={80} style={{ ...field, marginBottom: 10 }} />
+                )}
+              </>
             ) : (
               <div style={{ fontSize: 15, fontWeight: 700, color: p.ink, marginBottom: 10 }}>{i + 1}. {q}</div>
             )}

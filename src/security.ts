@@ -47,11 +47,49 @@ export async function checkRecovery(s: AppState, answers: string[]): Promise<boo
   return got.every((g, i) => g.hash === s.recovery![i].hash);
 }
 
+// ── Wrong-guess limit ───────────────────────────────────────────────────
+// After 5 wrong PINs (or recovery answers) each further try waits longer:
+// 30 s, 1 min, 2 min … up to 1 hour. Kept in its own key so a restart
+// doesn't reset it.
+const GUARD_KEY = 'mydiary_pin_guard';
+const FREE_TRIES = 5;
+type Guard = { fails: number; until: number };
+
+function readGuard(): Guard {
+  try { const g = JSON.parse(globalThis.localStorage?.getItem(GUARD_KEY) || ''); if (typeof g?.fails === 'number') return g; } catch {}
+  return { fails: 0, until: 0 };
+}
+function writeGuard(g: Guard) { try { globalThis.localStorage?.setItem(GUARD_KEY, JSON.stringify(g)); } catch {} }
+
+/** Milliseconds left before another PIN try is allowed (0 = allowed now). */
+export const pinWaitMs = (now = Date.now()) => Math.max(0, readGuard().until - now);
+
+export const waitText = (ms: number) => {
+  const s = Math.ceil(ms / 1000);
+  return `Too many wrong tries. Try again in ${s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} min`}.`;
+};
+
+async function guarded(check: () => Promise<boolean>, now = Date.now()): Promise<boolean> {
+  if (pinWaitMs(now) > 0) return false;
+  if (await check()) { writeGuard({ fails: 0, until: 0 }); return true; }
+  const fails = readGuard().fails + 1;
+  const wait = fails < FREE_TRIES ? 0 : Math.min(3_600_000, 30_000 * 2 ** (fails - FREE_TRIES));
+  writeGuard({ fails, until: now + wait });
+  return false;
+}
+
+export const checkPinGuarded = (s: AppState, pin: string, now?: number) => guarded(() => checkPin(s, pin), now);
+export const checkRecoveryGuarded = (s: AppState, answers: string[], now?: number) => guarded(() => checkRecovery(s, answers), now);
+
 export const clearedPin: Partial<AppState> = { pin: undefined, pinHash: undefined, pinSalt: undefined, recovery: undefined };
 
+// Only this app's keys and databases, in case the diary shares a WebView
+// origin with another app.
+const LOCAL_KEYS = ['mydiary_state', GUARD_KEY, 'journal_bg', 'journal_stats_open', 'journal_bg_sound'];
+const DB_NAMES = ['D360AudioDB', 'MyDiaryImageDB'];
+
 export async function wipeAllData() {
-  localStorage.clear();
-  const dbs = await indexedDB.databases?.().catch(() => []) ?? [];
-  await Promise.all(dbs.map(d => d.name && new Promise(r => { const q = indexedDB.deleteDatabase(d.name!); q.onsuccess = q.onerror = q.onblocked = r; })));
+  for (const k of LOCAL_KEYS) { try { localStorage.removeItem(k); } catch {} }
+  await Promise.all(DB_NAMES.map(name => new Promise(r => { const q = indexedDB.deleteDatabase(name); q.onsuccess = q.onerror = q.onblocked = r; })));
   location.reload();
 }

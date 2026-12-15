@@ -1,13 +1,14 @@
 import React, { useRef, useState } from 'react';
 import { AppState } from '../types';
-import { defaultState } from '../state/defaultState';
 import { localYmd } from '../utils';
 import { ACCENT, palette } from '../theme';
 import { PinModal } from './PinModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RecoveryModal } from './RecoveryModal';
-import { hasPin, checkPin, pinFields, hashRecovery, newSalt, clearedPin, wipeAllData } from '../security';
+import { hasPin, checkPinGuarded, pinFields, hashRecovery, newSalt, clearedPin, wipeAllData } from '../security';
 import { getAudioBlob, saveAudio } from '../utils/audioStorage';
+import { getImageBlob, saveImage, blobToDataUrl, dataUrlToBlob, moveImagesToDb, IMG_PREFIX } from '../utils/imageStorage';
+import { buildBackup, parseBackup, imageKeys, type ParsedBackup } from '../backup';
 
 interface Props {
   state: AppState;
@@ -23,7 +24,7 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
   const [pinScreen, setPinScreen]       = useState<PinScreen>(null);
   const [nameInput, setNameInput]       = useState('');
   const [showNameEdit, setShowNameEdit] = useState(false);
-  const [pendingRestore, setPendingRestore] = useState<{ data: AppState; voice: Record<string, string> } | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
   const [pendingPin, setPendingPin]     = useState<string | null>(null);
   const [recoveryEdit, setRecoveryEdit] = useState(false);
   const pinOn = hasPin(state);
@@ -62,12 +63,24 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
     for (const e of state.journalEntries || []) {
       if (e.voiceNoteId == null) continue;
       const b = await getAudioBlob(e.voiceNoteId).catch(() => null);
-      if (b) voiceNotes[e.voiceNoteId] = await new Promise<string>(r => { const fr = new FileReader(); fr.onload = () => r(fr.result as string); fr.readAsDataURL(b); });
+      if (b) voiceNotes[e.voiceNoteId] = await blobToDataUrl(b);
     }
-    const blob = new Blob([JSON.stringify({ ...state, voiceNotes }, null, 2)], { type: 'application/json' });
+    const images: Record<string, string> = {};
+    for (const key of imageKeys(state)) {
+      const b = await getImageBlob(IMG_PREFIX + key).catch(() => null);
+      if (b) images[key] = await blobToDataUrl(b);
+    }
+    const name = `my-diary-backup-${localYmd()}.json`;
+    const blob = new Blob([JSON.stringify(buildBackup(state, voiceNotes, images))], { type: 'application/json' });
+    // Share sheet first (lets the user save to Drive, Files, etc.), plain download otherwise.
+    const file = new File([blob], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'My Diary backup' }); return; }
+      catch (err) { if ((err as Error)?.name === 'AbortError') return; }
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `my-diary-backup-${localYmd()}.json`;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -77,28 +90,26 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
     e.target.value = '';
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
-      const ok = data && Array.isArray(data.journalEntries) && data.journalEntries.every((x: any) =>
-        x && typeof x.id === 'number' && typeof x.createdAt === 'string' && typeof x.body === 'string' && Array.isArray(x.tags));
-      const voice = data.voiceNotes ?? {};
-      const voiceOk = typeof voice === 'object' && Object.entries(voice).every(([k, v]) => /^\d+$/.test(k) && typeof v === 'string' && v.startsWith('data:audio/'));
-      if (!ok || !voiceOk) throw new Error('invalid backup');
-      delete data.voiceNotes;
-      setPendingRestore({ data: { ...defaultState, ...data, theme: data.theme === 'light' ? 'light' : 'dark' }, voice });
+      setPendingRestore(parseBackup(await file.text()));
     } catch {
       alert("That file isn't a valid My Diary backup.");
     }
   }
 
   async function restore() {
-    const { data, voice } = pendingRestore!;
-    try {
-      for (const [id, url] of Object.entries(voice)) await saveAudio(Number(id), await (await fetch(url)).blob());
-    } catch {
-      alert('Some voice notes could not be restored. Your entries were still restored.');
-    }
-    onChangeState(data);
+    const { data, voice, images } = pendingRestore!;
     setPendingRestore(null);
+    let failed = false;
+    for (const [id, url] of Object.entries(voice)) {
+      try { await saveAudio(Number(id), await dataUrlToBlob(url)); } catch { failed = true; }
+    }
+    for (const [key, url] of Object.entries(images)) {
+      try { await saveImage(await dataUrlToBlob(url), key); } catch { failed = true; }
+    }
+    // Backups from older versions carry photos inline; move them out of localStorage first.
+    const journalEntries = await moveImagesToDb(data.journalEntries);
+    if (failed) alert('Some voice notes or photos could not be restored. Your entries were still restored.');
+    onChangeState({ ...data, journalEntries });
   }
 
   async function savePinWithRecovery(pin: string, items: { q: string; answer: string }[]) {
@@ -143,11 +154,12 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onRestoreFile} />
 
       <div style={{ textAlign: 'center', fontSize: 12, color: p.faint, margin: '24px 24px 0', lineHeight: 1.5 }}>
-        Your diary is stored only on this device.<br />Backups include text, photos and voice notes.
+        Your diary is stored only on this device.<br />Backups include text, photos and voice notes.<br />
+        Backup files aren't locked by your PIN, so keep them somewhere private.
       </div>
 
       {pinScreen && (
-        <PinModal mode={pinScreen} dark={dark} verify={pin => checkPin(state, pin)}
+        <PinModal mode={pinScreen} dark={dark} verify={pin => checkPinGuarded(state, pin)}
           onSuccess={async newPin => {
             setPinScreen(null);
             if (newPin === undefined) onChangeState(clearedPin);

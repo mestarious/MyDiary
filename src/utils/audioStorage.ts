@@ -1,7 +1,6 @@
 import { openCacheDatabase } from './indexedDb';
 const DB_NAME = 'D360AudioDB';
 const STORE   = 'audio';
-const DB_VER  = 1;
 
 function openDB(): Promise<IDBDatabase> {
   return openCacheDatabase(DB_NAME, [STORE]);

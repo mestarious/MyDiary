@@ -8,7 +8,9 @@ import { SettingsTab } from './components/SettingsTab';
 import { PinModal } from './components/PinModal';
 import { RecoveryModal } from './components/RecoveryModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { hasPin, checkPin, checkRecovery, pinFields, newSalt, wipeAllData } from './security';
+import { hasPin, checkPinGuarded, checkRecoveryGuarded, pinFields, newSalt, wipeAllData } from './security';
+import { moveImagesToDb } from './utils/imageStorage';
+import { useBackHandler } from './hooks/useBackHandler';
 import { ACCENT, ACCENT_GRAD, palette } from './theme';
 
 const STORAGE_KEY = 'mydiary_state';
@@ -39,20 +41,30 @@ export default function App() {
   const [locked, setLocked]         = useState(() => hasPin(loadState()));
   const [recover, setRecover]       = useState<null | 'answer' | 'newpin'>(null);
   const [openEntry, setOpenEntry]   = useState<{ id: number; n: number }>();
-  const saveWarned = useRef(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const dark = state.theme === 'dark';
   const p    = palette(dark);
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-    catch {
-      if (!saveWarned.current) {
-        saveWarned.current = true;
-        alert('Storage is full — your latest changes could not be saved. Remove some photos or make a backup in Settings.');
-      }
-    }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); setSaveFailed(false); }
+    catch { setSaveFailed(true); }
   }, [state]);
+
+  // Move photos saved inline by older versions (or in an old backup) into
+  // IndexedDB, which frees localStorage. Runs again only while some remain.
+  const movingImages = useRef(false);
+  useEffect(() => {
+    if (movingImages.current || !state.journalEntries.some(e => e.images?.some(s => s.startsWith('data:')))) return;
+    movingImages.current = true;
+    moveImagesToDb(state.journalEntries).then(moved => {
+      if (moved === state.journalEntries) return;
+      const byId = new Map(moved.map(e => [e.id, e.images]));
+      // Merge by id so edits made while photos were moving are kept.
+      setState(s => ({ ...s, journalEntries: s.journalEntries.map(e =>
+        byId.has(e.id) && e.images?.some(x => x.startsWith('data:')) ? { ...e, images: byId.get(e.id) } : e) }));
+    }).finally(() => { movingImages.current = false; });
+  }, [state.journalEntries]);
 
   // Re-lock whenever the app is sent to the background.
   useEffect(() => {
@@ -79,16 +91,20 @@ export default function App() {
 
   const startNew = useCallback(() => { setTab('diary'); setOpenEntry(undefined); setTriggerNew(n => n + 1); }, []);
 
+  // While locked, the phone's Back button must not act on the screens underneath.
+  useBackHandler(locked && hasPin(state), () => {});
+
   const openFromCalendar = useCallback((id: number) => { setTab('diary'); setOpenEntry(o => ({ id, n: (o?.n ?? 0) + 1 })); }, []);
 
-  if (locked && hasPin(state)) {
-    return (
-      <div style={{ height: '100dvh', maxWidth: 480, margin: '0 auto', background: p.bg }}>
-        {recover !== 'newpin' && <PinModal mode="lock" dark={dark} verify={pin => checkPin(state, pin)} onSuccess={() => setLocked(false)}
+  // The lock screen covers the app instead of replacing it, so an entry being
+  // written stays open (and keeps its photos and voice note) while locked.
+  const lockScreen = locked && hasPin(state) && (
+      <div style={{ position: 'fixed', inset: 0, zIndex: 10000, background: p.bg }}>
+        {recover !== 'newpin' && <PinModal mode="lock" dark={dark} verify={pin => checkPinGuarded(state, pin)} onSuccess={() => setLocked(false)}
           onForgot={() => setRecover('answer')} />}
         {recover === 'answer' && (state.recovery?.length ? (
           <RecoveryModal mode="answer" dark={dark} questions={state.recovery.map(r => r.q)}
-            onCheck={answers => checkRecovery(state, answers)}
+            onCheck={answers => checkRecoveryGuarded(state, answers)}
             onVerified={() => setRecover('newpin')} onCancel={() => setRecover(null)} />
         ) : (
           <ConfirmDialog title="No recovery questions" confirmLabel="Erase everything"
@@ -105,8 +121,7 @@ export default function App() {
             }} />
         )}
       </div>
-    );
-  }
+  );
 
   const navItem = (id: Tab) => {
     const active = tab === id;
@@ -125,13 +140,20 @@ export default function App() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: p.bg, maxWidth: 480, margin: '0 auto', position: 'relative', overflow: 'hidden' }}>
+    <>
+    {lockScreen}
+    <div aria-hidden={lockScreen ? true : undefined} style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: p.bg, maxWidth: 480, margin: '0 auto', position: 'relative', overflow: 'hidden' }}>
+      {saveFailed && (
+        <div role="alert" style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 9000, padding: 'calc(10px + env(safe-area-inset-top, 0px)) 16px 10px',
+          background: '#B42318', color: '#fff', fontSize: 13, fontWeight: 600, textAlign: 'center', lineHeight: 1.4 }}>
+          Your latest changes aren't saved: this phone's storage for the diary is full. Make a backup in Settings, then remove some entries.
+        </div>
+      )}
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         {tab === 'diary' && (
           <JournalTab
             state={state}
             onChangeState={onChangeState}
-            onNavigate={() => {}}
             onMenuOpen={() => setTab('settings')}
             triggerNew={triggerNew}
             onViewChange={setJournalView}
@@ -169,5 +191,6 @@ export default function App() {
         </button>
       </nav>}
     </div>
+    </>
   );
 }

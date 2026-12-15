@@ -6,7 +6,8 @@ interface Props {
   title?:   string;
   maxSecs?: number;
   onClose:  () => void;
-  onAttach: (blob: Blob, durationSec: number) => void;
+  /** Resolves false when the note couldn't be saved; the recorder then stays open so nothing is lost. */
+  onAttach: (blob: Blob, durationSec: number) => Promise<boolean>;
 }
 
 const REC_MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'];
@@ -115,7 +116,7 @@ export const VoiceRecorderModal: React.FC<Props> = ({ isOpen, title, maxSecs = 1
       cancelRecording();
       const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
       setRecError(denied
-        ? A('تم رفض الوصول إلى الميكروفون. فعّله من إعدادات أندرويد ← التطبيقات ← Muslim 360 ← الأذونات.', 'Microphone access denied. Enable it in Android Settings → Apps → Muslim 360 → Permissions.')
+        ? A('تم رفض الوصول إلى الميكروفون. فعّله من إعدادات أندرويد ← التطبيقات ← My Diary ← الأذونات.', 'Microphone access denied. Enable it in Android Settings → Apps → My Diary → Permissions.')
         : A('تعذّر بدء التسجيل. حاول مرة أخرى.', 'Could not start recording. Please try again.'));
       setRecState('error');
     }
@@ -135,10 +136,14 @@ export const VoiceRecorderModal: React.FC<Props> = ({ isOpen, title, maxSecs = 1
     setElapsedSec(0);
   };
 
-  const handleAttach = () => {
+  const [saving, setSaving] = useState(false);
+  const handleAttach = async () => {
     const blob = previewBlobRef.current;
-    if (!blob) return;
-    onAttach(blob, elapsedSec);
+    if (!blob || saving) return;
+    setRecError(''); setSaving(true);
+    const ok = await onAttach(blob, elapsedSec).catch(() => false);
+    setSaving(false);
+    if (!ok) setRecError(A('تعذّر حفظ الملاحظة الصوتية. قد تكون مساحة التخزين ممتلئة. حاول مرة أخرى.', "Couldn't save the voice note. Storage may be full. Please try again."));
   };
 
   const handleClose = () => {
@@ -157,7 +162,7 @@ export const VoiceRecorderModal: React.FC<Props> = ({ isOpen, title, maxSecs = 1
         <div className="flex justify-center pb-3"><div className="w-10 h-1 rounded-full bg-white/20"/></div>
         <div className="text-xs font-black uppercase tracking-widest mb-4 text-white/50">🎙️ {title || A('تسجيل صوتي', 'Voice Recording')}</div>
 
-        {recState === 'error' && (
+        {(recState === 'error' || (recState === 'preview' && recError)) && (
           <div className="mb-4 px-3 py-2.5 rounded-xl text-[12px] font-bold bg-[#E24B4A]/10 text-[#E24B4A] border border-[#E24B4A]/20">
             {recError}
           </div>

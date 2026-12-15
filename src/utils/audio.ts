@@ -56,14 +56,6 @@ const SOUND_FILES: Partial<Record<string, string>> = {
 
 let alarmAudio: HTMLAudioElement | null = null;
 
-function playAlarmFile(file: string, loop = true): void {
-  stopAlarmFile();
-  alarmAudio = new Audio(file);
-  alarmAudio.loop = loop;
-  alarmAudio.volume = 1.0;
-  alarmAudio.play().catch(() => {});
-}
-
 function stopAlarmFile(): void {
   if (alarmAudio) {
     try { alarmAudio.pause(); alarmAudio.currentTime = 0; } catch {}
@@ -91,12 +83,6 @@ async function ensureCtxReady(): Promise<AudioContext | null> {
     if (ctx.state === 'suspended') await ctx.resume();
   } catch {}
   return ctx.state === 'running' ? ctx : null;
-}
-
-/** Enable/disable all synthesized + file sounds globally. */
-export function setSoundEnabled(on: boolean): void {
-  soundEnabled = on;
-  if (!on) { stopAlarmFile(); stopAlarmChime(); stopFocusSound(); }
 }
 
 /** Read the global sound switch (used by the journal ambience engine). */
@@ -197,98 +183,3 @@ export function stopFocusSound(): void {
   // Also stop any file-backed ambience started above.
   stopAlarmFile();
 }
-
-// ── Alarm preview chime (used by the alarm/commitment editors) ────
-let chimeOsc: { stop: () => void } | null = null;
-
-export function startAlarmChime(sound?: string): void {
-  stopAlarmChime();
-  if (!soundEnabled) return;
-  // Prefer the real sound file so the preview matches what will actually ring.
-  if (sound && SOUND_FILES[sound]) {
-    playAlarmFile(SOUND_FILES[sound]!, true);
-    return;
-  }
-  // Fallback: a looping synthesized two-note alarm pattern.
-  const ctx = ensureCtx();
-  if (!ctx) return;
-  let stopped = false;
-  const loop = () => {
-    if (stopped) return;
-    tone(880, 240, 'square', 0.22, 0);
-    tone(660, 240, 'square', 0.22, 0.26);
-  };
-  loop();
-  const id = window.setInterval(loop, 700);
-  chimeOsc = { stop: () => { stopped = true; window.clearInterval(id); } };
-}
-
-export function stopAlarmChime(): void {
-  if (chimeOsc) { try { chimeOsc.stop(); } catch {} chimeOsc = null; }
-  stopAlarmFile();
-}
-
-// ── Offline text-to-speech ────────────────────────────────────────
-// IMPORTANT: the Android System WebView does NOT implement the Web Speech API —
-// window.speechSynthesis exists but silently produces no audio inside the app.
-// On device we therefore route ALL speech through the native TextToSpeech
-// engine (AppBlocker.speak). The web path below is only for browser dev.
-
-function isNativeApp(): boolean {
-  try {
-    // Set by Capacitor when running inside the Android/iOS shell.
-    return !!(window as any).Capacitor?.isNativePlatform?.();
-  } catch { return false; }
-}
-
-function nativeSpeak(text: string): void {
-  import('../plugins/AppBlocker').then(({ default: AppBlocker }) => {
-    AppBlocker.speak({ text }).catch(() => {});
-  }).catch(() => {});
-}
-
-function webSpeak(text: string, delayMs: number): void {
-  try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const doSpeak = () => {
-      try {
-        const u = new SpeechSynthesisUtterance(text);
-        u.rate = 0.9; u.pitch = 1.0; u.volume = 1.0; u.lang = 'en-US';
-        const voices = synth.getVoices();
-        const eng = voices.find(v => v.lang.startsWith('en') && v.localService)
-          || voices.find(v => v.lang.startsWith('en')) || null;
-        if (eng) u.voice = eng;
-        synth.speak(u);
-      } catch {}
-    };
-    if (delayMs > 0) setTimeout(doSpeak, delayMs); else doSpeak();
-  } catch {}
-}
-
-/** Speak from a USER GESTURE handler (preview buttons). */
-export function speakNow(text: string): void {
-  if (!soundEnabled) return;
-  if (isNativeApp()) { nativeSpeak(text); return; }
-  webSpeak(text, 0);
-}
-
-/** Speak from a NON-GESTURE context (alarm firing, interval callback). */
-export function speakOffline(text: string): void {
-  if (!soundEnabled) return;
-  if (isNativeApp()) { nativeSpeak(text); return; }
-  // Web-only: 120ms gap after cancel() avoids Chrome dropping the utterance.
-  webSpeak(text, 120);
-}
-
-/** Stop any in-progress speech (native + web). */
-export function stopSpeak(): void {
-  if (isNativeApp()) {
-    import('../plugins/AppBlocker').then(({ default: AppBlocker }) => {
-      AppBlocker.stopSpeak().catch(() => {});
-    }).catch(() => {});
-  }
-  try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch {}
-}
-

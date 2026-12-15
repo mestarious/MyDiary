@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ACCENT, palette } from '../theme';
+import { pinWaitMs, waitText } from '../security';
 
 interface Props {
   mode: 'set' | 'change' | 'lock';
@@ -40,6 +41,7 @@ export const PinModal: React.FC<Props> = ({ mode, dark, verify, onSuccess, onCan
   function handleKey(k: string) {
     if (k === '⌫') { setInput(p => p.slice(0, -1)); setError(''); return; }
     if (input.length >= 4) return;
+    if (step === 'verify' && pinWaitMs() > 0) { setError(waitText(pinWaitMs())); triggerShake(); return; }
     const next = input + k;
     setInput(next);
     if (next.length < 4) return;
@@ -50,7 +52,7 @@ export const PinModal: React.FC<Props> = ({ mode, dark, verify, onSuccess, onCan
           if (mode === 'lock') { onSuccess(); return; }
           setStep('enter');
         } else {
-          setError('Wrong PIN. Try again.');
+          setError(pinWaitMs() > 0 ? waitText(pinWaitMs()) : 'Wrong PIN. Try again.');
           triggerShake();
           setInput('');
         }
