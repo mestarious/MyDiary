@@ -70,12 +70,12 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       const b = await getImageBlob(IMG_PREFIX + key).catch(() => null);
       if (b) images[key] = await blobToDataUrl(b);
     }
-    const name = `my-diary-backup-${localYmd()}.json`;
+    const name = `my-diary-360-backup-${localYmd()}.json`;
     const blob = new Blob([JSON.stringify(buildBackup(state, voiceNotes, images))], { type: 'application/json' });
     // Share sheet first (lets the user save to Drive, Files, etc.), plain download otherwise.
     const file = new File([blob], name, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'My Diary backup' }); return; }
+      try { await navigator.share({ files: [file], title: 'My Diary 360 backup' }); return; }
       catch (err) { if ((err as Error)?.name === 'AbortError') return; }
     }
     const a = document.createElement('a');
@@ -92,7 +92,7 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
     try {
       setPendingRestore(parseBackup(await file.text()));
     } catch {
-      alert("That file isn't a valid My Diary backup.");
+      alert("That file isn't a valid My Diary 360 backup.");
     }
   }
 

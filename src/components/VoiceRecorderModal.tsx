@@ -116,7 +116,7 @@ export const VoiceRecorderModal: React.FC<Props> = ({ isOpen, title, maxSecs = 1
       cancelRecording();
       const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
       setRecError(denied
-        ? A('تم رفض الوصول إلى الميكروفون. فعّله من إعدادات أندرويد ← التطبيقات ← My Diary ← الأذونات.', 'Microphone access denied. Enable it in Android Settings → Apps → My Diary → Permissions.')
+        ? A('تم رفض الوصول إلى الميكروفون. فعّله من إعدادات أندرويد ← التطبيقات ← My Diary 360 ← الأذونات.', 'Microphone access denied. Enable it in Android Settings → Apps → My Diary 360 → Permissions.')
         : A('تعذّر بدء التسجيل. حاول مرة أخرى.', 'Could not start recording. Please try again.'));
       setRecState('error');
     }
