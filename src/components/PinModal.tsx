@@ -93,7 +93,7 @@ export const PinModal: React.FC<Props> = ({ mode, dark, verify, onSuccess, onCan
 
       <div style={{ fontSize: 15, fontWeight: 600, color: sub, marginBottom: 8 }}>{titles[step]}</div>
       <div style={{ fontSize: 22, fontWeight: 700, color: ink, marginBottom: 32 }}>
-        {mode === 'lock' ? '📔' : step === 'verify' ? '🔐' : step === 'enter' ? '🔒' : '✅'}
+        {mode === 'lock' ? <img src="/icon-192.png" alt="My Diary 360" width={72} height={72} style={{ borderRadius: 16, display: 'block' }} /> : step === 'verify' ? '🔐' : step === 'enter' ? '🔒' : '✅'}
       </div>
 
       {/* Dot indicators */}
