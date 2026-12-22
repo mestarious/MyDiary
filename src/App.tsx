@@ -12,6 +12,7 @@ import { hasPin, checkPinGuarded, checkRecoveryGuarded, pinFields, newSalt, wipe
 import { moveImagesToDb } from './utils/imageStorage';
 import { useBackHandler } from './hooks/useBackHandler';
 import { ACCENT, ACCENT_GRAD, palette } from './theme';
+import Planner from './planner/Planner';
 
 const STORAGE_KEY = 'mydiary_state';
 
@@ -42,6 +43,8 @@ export default function App() {
   const [recover, setRecover]       = useState<null | 'answer' | 'newpin'>(null);
   const [openEntry, setOpenEntry]   = useState<{ id: number; n: number }>();
   const [saveFailed, setSaveFailed] = useState(false);
+  const [planner, setPlanner]       = useState(false);
+  const plannerBack = useRef<(() => boolean) | null>(null);
 
   const dark = state.theme === 'dark';
   const p    = palette(dark);
@@ -90,6 +93,8 @@ export default function App() {
   }, []);
 
   const startNew = useCallback(() => { setTab('diary'); setOpenEntry(undefined); setTriggerNew(n => n + 1); }, []);
+
+  useBackHandler(planner, () => { if (!plannerBack.current?.()) setPlanner(false); });
 
   // While locked, the phone's Back button must not act on the screens underneath.
   useBackHandler(locked && hasPin(state), () => {});
@@ -155,6 +160,7 @@ export default function App() {
             state={state}
             onChangeState={onChangeState}
             onMenuOpen={() => setTab('settings')}
+            onPlanner={() => setPlanner(true)}
             triggerNew={triggerNew}
             onViewChange={setJournalView}
             openEntry={openEntry}
@@ -190,6 +196,8 @@ export default function App() {
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
         </button>
       </nav>}
+      {planner && <Planner app="mydiary" colors={{ bg: p.bg, ink: p.ink, card: p.card, line: p.border, accent: ACCENT }}
+        onClose={() => setPlanner(false)} backRef={plannerBack} />}
     </div>
     </>
   );

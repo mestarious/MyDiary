@@ -9,6 +9,7 @@ import { hasPin, checkPinGuarded, pinFields, hashRecovery, newSalt, clearedPin, 
 import { getAudioBlob, saveAudio } from '../utils/audioStorage';
 import { getImageBlob, saveImage, blobToDataUrl, dataUrlToBlob, moveImagesToDb, IMG_PREFIX } from '../utils/imageStorage';
 import { buildBackup, parseBackup, imageKeys, type ParsedBackup } from '../backup';
+import { exportWriting, importWriting } from '../planner/planner';
 
 interface Props {
   state: AppState;
@@ -59,6 +60,9 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
   );
 
   async function exportBackup() {
+    let planners;
+    try { planners = await exportWriting(); }
+    catch { alert("Your planner pages couldn't be read, so no backup was made. Close the app, open it and try again."); return; }
     const voiceNotes: Record<string, string> = {};
     for (const e of state.journalEntries || []) {
       if (e.voiceNoteId == null) continue;
@@ -71,7 +75,7 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       if (b) images[key] = await blobToDataUrl(b);
     }
     const name = `my-diary-360-backup-${localYmd()}.json`;
-    const blob = new Blob([JSON.stringify(buildBackup(state, voiceNotes, images))], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(buildBackup(state, voiceNotes, images, planners))], { type: 'application/json' });
     // Share sheet first (lets the user save to Drive, Files, etc.), plain download otherwise.
     const file = new File([blob], name, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) {
@@ -97,7 +101,7 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
   }
 
   async function restore() {
-    const { data, voice, images } = pendingRestore!;
+    const { data, voice, images, planners } = pendingRestore!;
     setPendingRestore(null);
     let failed = false;
     for (const [id, url] of Object.entries(voice)) {
@@ -106,9 +110,10 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
     for (const [key, url] of Object.entries(images)) {
       try { await saveImage(await dataUrlToBlob(url), key); } catch { failed = true; }
     }
+    try { await importWriting(planners); } catch { failed = true; }
     // Backups from older versions carry photos inline; move them out of localStorage first.
     const journalEntries = await moveImagesToDb(data.journalEntries);
-    if (failed) alert('Some voice notes or photos could not be restored. Your entries were still restored.');
+    if (failed) alert('Some voice notes, photos or planner pages could not be restored. Your entries were still restored.');
     onChangeState({ ...data, journalEntries });
   }
 
@@ -154,7 +159,7 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onRestoreFile} />
 
       <div style={{ textAlign: 'center', fontSize: 12, color: p.faint, margin: '24px 24px 0', lineHeight: 1.5 }}>
-        Your diary is stored only on this device.<br />Backups include text, photos and voice notes.<br />
+        Your diary is stored only on this device.<br />Backups include text, photos, voice notes and planner pages.<br />The internet is used only to download planner designs.<br />
         Backup files aren't locked by your PIN, so keep them somewhere private.
       </div>
 
@@ -185,14 +190,14 @@ export const SettingsTab: React.FC<Props> = ({ state, onChangeState }) => {
 
       {pendingRestore && (
         <ConfirmDialog title="Restore backup?" confirmLabel="Restore"
-          message={`This replaces your current diary with ${pendingRestore.data.journalEntries.length} entries from the backup.`}
+          message={`This replaces your current diary with ${pendingRestore.data.journalEntries.length} entries from the backup, and puts back its planner pages.`}
           onConfirm={restore}
           onCancel={() => setPendingRestore(null)} />
       )}
 
       {confirmWipe && (
         <ConfirmDialog title="Delete everything?" confirmLabel="Delete all"
-          message="All entries, photos, voice notes and settings will be permanently erased. Make a backup first if you want to keep them."
+          message="All entries, photos, voice notes, planner pages and settings will be permanently erased. Make a backup first if you want to keep them."
           onConfirm={wipeAllData} onCancel={() => setConfirmWipe(false)} />
       )}
 

@@ -2,6 +2,12 @@
 
 React + Vite web app, wrapped for Android with Capacitor (`com.mydiary360.app`).
 
+## Planners & diaries
+
+The card at the top of the diary list opens the designed planners, diaries and single
+pages from the public `mestarious/Assets-` repo. All of it is in `src/planner/`, which has
+its own README; the same folder is used in Planning 360.
+
 ## App icon
 
 One picture everywhere, the same one as the Play Store listing:

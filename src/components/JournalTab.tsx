@@ -23,13 +23,14 @@ interface JournalProps {
   state:         AppState;
   onChangeState: (update: Partial<AppState>) => void;
   onMenuOpen:    () => void;
+  onPlanner:     () => void;
   triggerNew?:   number;
   onViewChange?: (view: string) => void;
   openEntry?:    { id: number; n: number };
 }
 
 // ────────────────────────────────────────────────────────────────────────
-export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMenuOpen, triggerNew, onViewChange, openEntry }) => {
+export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMenuOpen, onPlanner, triggerNew, onViewChange, openEntry }) => {
   type View = 'list' | 'write' | 'read' | 'insights';
   const lang = ((state as any).language || 'en') as LangCode;
   const T = (key: Parameters<typeof t>[1]) => t(lang, key);
@@ -1276,6 +1277,15 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
 
         {/* ── MY DIARY mode ── */}
         <>
+        <button onClick={onPlanner}
+          className="mx-4 mb-2 p-3 flex items-center gap-3 rounded-xl text-start cursor-pointer active:scale-[0.98] flex-shrink-0 bg-[#8B5CF6]/12 border border-[#8B5CF6]/20">
+          <Icon name="notebook" sz={20} col="#8B5CF6"/>
+          <div>
+            <div className="text-sm font-black text-[#8B5CF6]">{A('المخططات واليوميات','Planners & diaries')}</div>
+            <div className="text-xs" style={{ color: listTk.inkSub }}>{A('صفحات جاهزة للكتابة والتلوين','Designed pages to write in, tick and decorate')}</div>
+          </div>
+        </button>
+
         {/* Search bar */}
         {showSearch && (
           <div className="px-4 pb-2 flex-shrink-0">

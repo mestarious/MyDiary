@@ -86,7 +86,7 @@ export const clearedPin: Partial<AppState> = { pin: undefined, pinHash: undefine
 // Only this app's keys and databases, in case the diary shares a WebView
 // origin with another app.
 const LOCAL_KEYS = ['mydiary_state', GUARD_KEY, 'journal_bg', 'journal_stats_open', 'journal_bg_sound'];
-const DB_NAMES = ['D360AudioDB', 'MyDiaryImageDB'];
+const DB_NAMES = ['D360AudioDB', 'MyDiaryImageDB', 'planner'];
 
 export async function wipeAllData() {
   for (const k of LOCAL_KEYS) { try { localStorage.removeItem(k); } catch {} }

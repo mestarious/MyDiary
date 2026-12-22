@@ -16,19 +16,22 @@ const state: AppState = {
 
 describe('backup', () => {
   it('never writes the PIN or recovery data', () => {
-    const b = buildBackup(state, {}, {});
+    const b = buildBackup(state, {}, {}, {});
     expect(b).not.toHaveProperty('pinHash');
     expect(b).not.toHaveProperty('pinSalt');
     expect(b).not.toHaveProperty('recovery');
   });
 
-  it('round-trips entries, voice notes and photos', () => {
+  it('round-trips entries, voice notes, photos and planner pages', () => {
     const voice = { '99': 'data:audio/webm;base64,AAAA' };
     const images = { 'abc-1': 'data:image/jpeg;base64,BBBB', 'abc-2': 'data:image/jpeg;base64,CCCC' };
-    const back = parseBackup(JSON.stringify(buildBackup(state, voice, images)));
+    const planners = { 'daily/1': { task: 'Milk', done: true } };
+    const back = parseBackup(JSON.stringify(buildBackup(state, voice, images, planners)));
     expect(back.data.journalEntries).toEqual(state.journalEntries);
     expect(back.voice).toEqual(voice);
     expect(back.images).toEqual(images);
+    expect(back.planners).toEqual(planners);
+    expect(back.data).not.toHaveProperty('planners');
     expect(back.data).not.toHaveProperty('voiceNotes');
     expect(back.data).not.toHaveProperty('images');
   });
@@ -49,6 +52,7 @@ describe('backup', () => {
     expect(() => parseBackup('not json')).toThrow();
     expect(() => parseBackup(JSON.stringify({ journalEntries: [{ id: 'x' }] }))).toThrow();
     expect(() => parseBackup(JSON.stringify({ journalEntries: [], images: { 'a': 'javascript:alert(1)' } }))).toThrow();
+    expect(() => parseBackup(JSON.stringify({ journalEntries: [], planners: { 'daily/1': 5 } }))).toThrow();
   });
 
   it('lists each stored photo once', () => {

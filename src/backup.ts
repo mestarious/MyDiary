@@ -1,6 +1,7 @@
 import type { AppState } from './types';
 import { defaultState } from './state/defaultState';
 import { IMG_PREFIX } from './utils/imageStorage';
+import { checkWriting, type Writing } from './planner/planner';
 
 // PIN data never goes into a backup file and is never taken from one: the
 // file isn't locked, and a 4-digit PIN can be worked out from its hash.
@@ -12,12 +13,12 @@ const withoutPin = <T extends object>(o: T): T => {
   return c;
 };
 
-/** voiceNotes: voice id -> data URL. images: image key (ref without "idb:") -> data URL. */
-export function buildBackup(state: AppState, voiceNotes: Record<string, string>, images: Record<string, string>) {
-  return { ...withoutPin(state), voiceNotes, images };
+/** voiceNotes: voice id -> data URL. images: image key (ref without "idb:") -> data URL. planners: "design/page" -> what is written on it. */
+export function buildBackup(state: AppState, voiceNotes: Record<string, string>, images: Record<string, string>, planners: Record<string, Writing>) {
+  return { ...withoutPin(state), voiceNotes, images, planners };
 }
 
-export type ParsedBackup = { data: Partial<AppState> & Pick<AppState, 'journalEntries'>; voice: Record<string, string>; images: Record<string, string> };
+export type ParsedBackup = { data: Partial<AppState> & Pick<AppState, 'journalEntries'>; voice: Record<string, string>; images: Record<string, string>; planners: Record<string, Writing> };
 
 /** Throws on anything that isn't a MyDiary backup. */
 export function parseBackup(text: string): ParsedBackup {
@@ -31,10 +32,11 @@ export function parseBackup(text: string): ParsedBackup {
   const imagesOk = typeof images === 'object' && !Array.isArray(images)
     && Object.entries(images).every(([k, v]) => /^[\w-]+$/.test(k) && typeof v === 'string' && v.startsWith('data:image/'));
   if (!entriesOk || !voiceOk || !imagesOk) throw new Error('invalid backup');
-  const { voiceNotes: _v, images: _i, ...rest } = raw;
+  const { voiceNotes: _v, images: _i, planners: written, ...rest } = raw;
+  const planners = checkWriting(written);
   return {
     data: { ...withoutPin({ ...defaultState, ...rest }), theme: rest.theme === 'light' ? 'light' : 'dark' },
-    voice, images,
+    voice, images, planners,
   };
 }
 
