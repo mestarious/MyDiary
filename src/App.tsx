@@ -83,6 +83,8 @@ export default function App() {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p.bg);
     document.body.style.background = p.bg;
+    // Native app only: light bar icons on the dark theme, dark icons on the light one.
+    (window as any).Capacitor?.Plugins?.SystemBars?.setStyle({ style: dark ? 'DARK' : 'LIGHT' })?.catch?.(() => {});
   }, [dark, p.bg]);
 
   const onChangeState = useCallback((update: Partial<AppState>) => {
@@ -142,14 +144,15 @@ export default function App() {
   return (
     <>
     {lockScreen}
-    <div aria-hidden={lockScreen ? true : undefined} style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: p.bg, maxWidth: 480, margin: '0 auto', position: 'relative', overflow: 'hidden' }}>
+    <div aria-hidden={lockScreen ? true : undefined} style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: p.bg, maxWidth: 480, margin: '0 auto', position: 'relative', overflow: 'hidden',
+      paddingLeft: 'env(safe-area-inset-left, 0px)', paddingRight: 'env(safe-area-inset-right, 0px)' }}>
       {saveFailed && (
         <div role="alert" style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 9000, padding: 'calc(10px + env(safe-area-inset-top, 0px)) 16px 10px',
           background: '#B42318', color: '#fff', fontSize: 13, fontWeight: 600, textAlign: 'center', lineHeight: 1.4 }}>
           Your latest changes aren't saved: this phone's storage for the diary is full. Make a backup in Settings, then remove some entries.
         </div>
       )}
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', paddingTop: tab === 'diary' ? 0 : 'env(safe-area-inset-top, 0px)' }}>
         {tab === 'diary' && (
           <JournalTab
             state={state}

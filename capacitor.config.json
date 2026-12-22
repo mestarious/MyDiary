@@ -1,5 +1,12 @@
 {
   "appId": "com.mydiary360.app",
   "appName": "My Diary 360",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    }
+  }
 }

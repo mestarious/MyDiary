@@ -807,7 +807,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
 
 
     return (
-      <div className="fixed inset-0 z-[60] flex flex-col overflow-hidden" style={{ background: jbg.css, color: tk.ink, paddingTop: 'env(safe-area-inset-top)' }}>
+      <div className="fixed inset-0 z-[60] flex flex-col overflow-hidden" style={{ background: jbg.css, color: tk.ink, maxWidth: 480, margin: '0 auto',
+        paddingTop: 'env(safe-area-inset-top)', paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}>
         {(jbg as any).anim && <JournalBgAnim type={(jbg as any).anim}/>}
 
         {/* Fixed header */}
@@ -925,12 +926,10 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
           onChange={e => { addImages(e.target.files); e.currentTarget.value = ''; }} />
 
         {/* ── Bottom action bar: Tools · Mood & Type, then Save Entry ──
-             The editor is nested in <main> (z-1), so the app's bottom tab bar
-             (z-50, ~78px tall) draws over this bar and would clip the buttons.
-             Pad the bottom past the tab bar + device safe area so Tools/Mood
-             and Save sit clear of it and stay easy to tap. */}
+             The tab bar is hidden while writing, so only the phone's own
+             navigation bar needs clearing. */}
         <div className="flex-shrink-0 px-4 pt-2 flex flex-col gap-2.5 relative z-20"
-          style={{ borderTop: `1px solid ${tk.borderCol}`, paddingBottom: 'calc(82px + env(safe-area-inset-bottom))' }}>
+          style={{ borderTop: `1px solid ${tk.borderCol}`, paddingBottom: 'calc(12px + env(safe-area-inset-bottom))' }}>
           <div className="flex gap-2.5">
             <button onClick={() => setShowMoodSheet(true)}
               className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl font-black cursor-pointer active:scale-[0.98] transition-transform"
@@ -980,7 +979,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
 
     return (
       <div className="cozy-surface flex flex-col h-full overflow-hidden relative"
-        style={{ background: jbg.id?.startsWith('kawaii_') ? (jbg.dark ? '#050505' : '#f8f4ee') : jbg.css, color: tk.ink, '--ink': tk.ink, '--ink-sub': tk.inkSub } as any}>
+        style={{ background: jbg.id?.startsWith('kawaii_') ? (jbg.dark ? '#050505' : '#f8f4ee') : jbg.css, color: tk.ink, '--ink': tk.ink, '--ink-sub': tk.inkSub,
+                 paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' } as any}>
         {(jbg as any).anim && !jbg.id?.startsWith('kawaii_') && <JournalBgAnim type={(jbg as any).anim}/>}
 
         <div className="flex items-center gap-2.5 px-4 pt-4 pb-3 flex-shrink-0 relative z-10"
@@ -1129,7 +1129,8 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
     })).sort((a, b) => b.count - a.count);
 
     return (
-      <div className="flex flex-col h-full overflow-hidden bg-[#050505] text-white">
+      <div className="flex flex-col h-full overflow-hidden bg-[#050505] text-white"
+        style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <Header title={A('رؤى','Insights')} right={
           <button onClick={() => setView('list')}
             className="w-10 h-10 bg-white/6 border border-white/10 rounded-xl flex items-center justify-center cursor-pointer">
@@ -1241,7 +1242,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
 
   return (
     <div className="relative flex flex-col h-full overflow-hidden"
-      style={{ background: isLightMode ? '#ffffff' : '#050505', color: '#ffffff' }}>
+      style={{ background: isLightMode ? '#ffffff' : '#050505', color: '#ffffff', paddingTop: 'env(safe-area-inset-top)' }}>
 
       <div className="relative z-10 flex flex-col h-full overflow-hidden">
 

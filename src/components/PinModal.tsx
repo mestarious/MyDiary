@@ -82,11 +82,12 @@ export const PinModal: React.FC<Props> = ({ mode, dark, verify, onSuccess, onCan
     <div style={{
       position: 'fixed', inset: 0, zIndex: 100,
       background: bg, display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center', padding: 24,
+      alignItems: 'center', justifyContent: 'safe center', overflowY: 'auto',
+      padding: 'calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))',
     }}>
       {onCancel && mode !== 'lock' && (
         <button onClick={onCancel} style={{
-          position: 'absolute', top: 20, left: 20,
+          position: 'absolute', top: 'calc(20px + env(safe-area-inset-top))', left: 'calc(20px + env(safe-area-inset-left))',
           background: 'none', border: 'none', color: accent, fontSize: 15, cursor: 'pointer', fontWeight: 600,
         }}>Cancel</button>
       )}
@@ -130,7 +131,7 @@ export const PinModal: React.FC<Props> = ({ mode, dark, verify, onSuccess, onCan
           k === '' ? <div key={i}/> : (
             <button key={i} onClick={() => k !== '' && handleKey(k)}
               style={{
-                width: 72, height: 72, justifySelf: 'center', borderRadius: '50%', boxShadow: k === '⌫' ? 'none' : `inset 0 0 0 1px ${p.border}`,
+                width: 'clamp(48px, 11dvh, 72px)', height: 'clamp(48px, 11dvh, 72px)', justifySelf: 'center', borderRadius: '50%', boxShadow: k === '⌫' ? 'none' : `inset 0 0 0 1px ${p.border}`,
                 background: k === '⌫' ? 'transparent' : keyBg,
                 border: 'none', cursor: 'pointer',
                 fontSize: k === '⌫' ? 22 : 24, fontWeight: 600, color: keyInk,

@@ -42,7 +42,7 @@ export const RecoveryModal: React.FC<Props> = (props) => {
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: p.bg, overflowY: 'auto' }}>
-      <form onSubmit={submit} style={{ maxWidth: 420, margin: '0 auto', padding: '24px 20px 40px' }}>
+      <form onSubmit={submit} style={{ maxWidth: 420, margin: '0 auto', padding: 'calc(24px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left))' }}>
         <button type="button" onClick={onCancel}
           style={{ background: 'none', border: 'none', color: ACCENT, fontSize: 15, fontWeight: 600, cursor: 'pointer', padding: 0 }}>Cancel</button>
         <div style={{ fontSize: 40, textAlign: 'center', marginTop: 12 }}>{props.mode === 'setup' ? '🛟' : '🔑'}</div>
