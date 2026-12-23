@@ -123,9 +123,13 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
     if (failed) alert(failed === 1 ? "One photo couldn't be added." : `${failed} photos couldn't be added.`);
     if (out.length) setEditing(p => p ? { ...p, images: [...(p.images || []), ...out] } : p);
   };
-  // The stored photo is deleted when the entry is saved without it (saveEntry),
-  // so a crash before that save never leaves the saved entry pointing at nothing.
+  // A photo or voice note a saved entry still uses is deleted only when that
+  // entry is saved without it (saveEntry), so leaving without saving, or a crash,
+  // never leaves the saved entry pointing at nothing. Unsaved ones go right away.
+  const savedUses = (ref: string | number) => entries.some(x => x.voiceNoteId === ref || x.images?.includes(ref as string));
   const removeImage = (i: number) => {
+    const ref = editing?.images?.[i];
+    if (ref && !savedUses(ref)) deleteImage(ref).catch(() => {});
     setEditing(p => p ? { ...p, images: (p.images || []).filter((_, idx) => idx !== i) } : p);
   };
 
@@ -285,6 +289,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
       : [...entries, updated];
     onChangeState({ journalEntries: next });
     for (const ref of existing?.images || []) if (!updated.images?.includes(ref)) deleteImage(ref).catch(() => {});
+    if (existing?.voiceNoteId != null && existing.voiceNoteId !== updated.voiceNoteId) deleteAudio(existing.voiceNoteId).catch(() => {});
     if (!silent) { playCoinSound(); back(); }
   };
 
@@ -397,7 +402,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
 
   const removeVoiceNote = () => {
     const id = editing?.voiceNoteId;
-    if (id != null) deleteAudio(id).catch(() => {});
+    if (id != null && !savedUses(id)) deleteAudio(id).catch(() => {});
     setEditing(p => p ? { ...p, voiceNoteId: undefined, voiceDurationSec: undefined } : p);
   };
 
@@ -658,7 +663,7 @@ export const JournalTab: React.FC<JournalProps> = ({ state, onChangeState, onMen
           return false; // the recorder shows the error and keeps the recording
         }
         setEditing(p => p ? { ...p, voiceNoteId: id, voiceDurationSec: durSec } : p);
-        if (oldId != null) deleteAudio(oldId).catch(() => {});
+        if (oldId != null && !savedUses(oldId)) deleteAudio(oldId).catch(() => {});
         setShowVoiceRecorder(false);
         return true;
       }}

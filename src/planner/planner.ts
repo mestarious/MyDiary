@@ -71,9 +71,10 @@ export const saveWriting = (book: string, page: string, writing: Writing) =>
 export const clearWriting = () => run('writing', 'readwrite', s => { s.clear(); });
 
 export async function exportWriting(): Promise<Record<string, Writing>> {
-  const keys = await run<IDBValidKey[]>('writing', 'readonly', s => s.getAllKeys());
-  const all = await run<Writing[]>('writing', 'readonly', s => s.getAll());
-  return Object.fromEntries(keys.map((k, i) => [String(k), all[i]]));
+  // Keys and values in one transaction: with two, a save in between would pair writing with the wrong page.
+  let keys: IDBRequest<IDBValidKey[]> | undefined;
+  const all = await run<Writing[]>('writing', 'readonly', s => { keys = s.getAllKeys(); return s.getAll(); });
+  return Object.fromEntries(keys!.result.map((k, i) => [String(k), all[i]]));
 }
 /** Reads writing out of a backup file. Throws if any of it is damaged; an older backup simply has none. */
 export function checkWriting(all: unknown = {}): Record<string, Writing> {
