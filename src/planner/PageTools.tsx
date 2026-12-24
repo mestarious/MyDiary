@@ -57,9 +57,10 @@ const FontName: React.FC<{ font: TypeFont; chosen: boolean; busy: boolean; onPic
     watch.observe(spot.current!);
     return () => { live = false; watch.disconnect(); };
   }, [font]);
+  // Nastaliq letters stand far taller than their size, so Arabic samples get a taller line and the font's own scale.
   return (
     <button ref={spot} aria-pressed={chosen} aria-label={font.family} disabled={busy} onClick={onPick}>
-      <b style={ready ? { fontFamily: `"sample ${font.family}"` } : undefined}>{font.arabic ? (font.pashto ? 'زه لیکم' : 'اردو تحریر') : font.family}</b>
+      <b style={{ fontFamily: ready ? `"sample ${font.family}"` : undefined, ...(font.arabic && { fontSize: 19 * (font.scale ?? 1), lineHeight: '42px' }) }}>{font.arabic ? (font.pashto ? 'زه لیکم' : 'اردو تحریر') : font.family}</b>
       <small>{busy ? '…' : font.arabic ? font.family : ''}</small>
     </button>
   );
