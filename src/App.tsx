@@ -13,6 +13,7 @@ import { moveImagesToDb } from './utils/imageStorage';
 import { useBackHandler } from './hooks/useBackHandler';
 import { ACCENT, ACCENT_GRAD, palette } from './theme';
 import Planner from './planner/Planner';
+import { phoneFullScreen, phonePdf } from './planner/phone';
 
 const STORAGE_KEY = 'mydiary_state';
 
@@ -197,7 +198,7 @@ export default function App() {
         </button>
       </nav>}
       {planner && <Planner app="mydiary" colors={{ bg: p.bg, ink: p.ink, card: p.card, line: p.border, accent: ACCENT }}
-        onClose={() => setPlanner(false)} backRef={plannerBack} />}
+        onClose={() => setPlanner(false)} backRef={plannerBack} pdf={phonePdf} fullScreen={phoneFullScreen} />}
     </div>
     </>
   );

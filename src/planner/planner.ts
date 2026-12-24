@@ -146,6 +146,35 @@ const font = once(async (family) => {
 export const loadFonts = (names: string[]) =>
   Promise.all([...new Set(names)].map(f => font(f).catch(e => console.error('Planner fonts:', e))));
 
+/** A font people can pick for what they type. It may be cut up by script, so only what is typed is shown in each part. */
+export interface TypeFont {
+  family: string; arabic?: boolean; pashto?: boolean;
+  /** Written this much smaller, so tall letters stay on their line. */
+  scale?: number;
+  files: (Asset & { weight: number; range: string })[];
+}
+export interface FontGroup { name: string; ar: string; fonts: TypeFont[] }
+const typeFonts = once((file) => list(file));
+export const loadFontGroups = async (): Promise<FontGroup[]> => (await typeFonts('planner/writing-fonts.json')).groups;
+const add = async (name: string, f: TypeFont['files'][number]) => {
+  const face = new FontFace(name, await (await asset(f)).arrayBuffer(), { weight: String(f.weight), unicodeRange: f.range });
+  document.fonts.add(await face.load());
+};
+/** Gets a font for typing and answers with it; asking again costs nothing. Fails when it was never downloaded and there is no internet. */
+export const loadTypeFont = once(async (family) => {
+  const font = (await loadFontGroups()).flatMap(g => g.fonts).find(f => f.family === family);
+  if (!font) throw new Error(`${family}: not in the list`);
+  await Promise.all(font.files.map(f => add(`write ${family}`, f)));
+  return font;
+});
+/** Only the part needed to show the font's own name in the list. */
+const samples = new Map<string, Promise<void>>();
+export const loadSample = (font: TypeFont) => {
+  const file = font.files.find(f => f.weight === 400 && f.file.includes('-arabic-') === !!font.arabic && !f.file.includes('-latin-ext-'))!;
+  if (!samples.has(font.family)) samples.set(font.family, add(`sample ${font.family}`, file).catch(e => { samples.delete(font.family); throw e; }));
+  return samples.get(font.family)!;
+};
+
 /** The address of a sticker, by its code in planner/emoji.json. */
 export const sticker = once(async (code) => URL.createObjectURL(await asset({ file: `planner/emoji/${code}.webp`, sha256: '' })));
 export const loadStickers = async (): Promise<{ name: string; emoji: string[] }[]> => (await list('planner/emoji.json')).groups;
@@ -188,6 +217,15 @@ export async function loadShelf(app: AppId): Promise<{ books: Entry[]; singles: 
 async function lastCopy(id: string): Promise<string> {
   const keys = await run<IDBValidKey[]>('writing', 'readonly', s => s.getAllKeys());
   return String(Math.max(1, ...keys.map(String).filter(k => k.startsWith(`${id}/`)).map(k => Number(k.slice(id.length + 1)))));
+}
+
+/** The pages of a planner with something on them, in reading order. */
+export async function writtenPages(id: string, book: Book): Promise<string[]> {
+  let keys: IDBRequest<IDBValidKey[]> | undefined;
+  const ours = IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
+  const all = await run<Writing[]>('writing', 'readonly', s => { keys = s.getAllKeys(ours); return s.getAll(ours); });
+  const used = keys!.result.map(k => String(k).slice(id.length + 1)).filter((_, i) => Object.values(all[i]).some(v => v !== '' && v !== false));
+  return book.single ? used.sort((x, y) => Number(x) - Number(y)) : book.pages.map(p => p.id).filter(p => used.includes(p));
 }
 
 export const pageOf = (book: Book, id: string): Page | undefined => book.single

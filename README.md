@@ -8,6 +8,9 @@ The card at the top of the diary list opens the designed planners, diaries and s
 pages from the public `mestarious/Assets-` repo. All of it is in `src/planner/`, which has
 its own README; the same folder is used in Planning 360.
 
+PDFs and full screen use the Capacitor plugins `@capacitor/filesystem` and `@capacitor/share`, so run
+`npx cap sync android` after adding the `android/` folder.
+
 ## App icon
 
 One picture everywhere, the same one as the Play Store listing:

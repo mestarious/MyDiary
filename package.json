@@ -11,6 +11,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/filesystem": "^8.1.7",
+    "@capacitor/share": "^8.0.4",
     "@fontsource/amatic-sc": "^5.2.7",
     "@fontsource/cardo": "^5.2.8",
     "@fontsource/caveat": "^5.2.8",

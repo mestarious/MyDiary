@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './planner.css';
+import { drawPage } from './draw';
+import { faceOf, fitWidth, handOf, weightOf, type Drawn } from './look';
+import { PageTools, PDF_MOST, usePage, type PdfChoice, type PdfOut } from './PageTools';
 import {
-  asset, isDark, loadFonts, loadShelf, loadStickers, loadWriting, neighbour, pageOf, saveWriting, shrink, sticker, STICKER, tap, touches,
+  asset, isDark, loadFonts, loadShelf, loadStickers, loadWriting, neighbour, pageOf, saveWriting, shrink, sticker, STICKER, tap, touches, writtenPages,
   type AppId, type Asset, type Book, type Entry, type Field, type Link, type Page, type Print, type Word, type Writing,
 } from './planner';
 
@@ -9,6 +12,10 @@ interface Props {
   app: AppId;
   colors: { bg: string; ink: string; card: string; line: string; accent: string };
   onClose: () => void;
+  /** Where a finished PDF goes on this phone. */
+  pdf: PdfOut;
+  /** Hides or shows the phone's own bars. */
+  fullScreen?: (on: boolean) => void;
   /** The phone's back button asks this first; true means the planner used it. */
   backRef: React.MutableRefObject<(() => boolean) | null>;
 }
@@ -89,12 +96,14 @@ const message = (text: string, retry?: () => void) => (
   </div>
 );
 
-export default function Planner({ app, colors, onClose, backRef }: Props) {
+export default function Planner({ app, colors, onClose, backRef, pdf, fullScreen }: Props) {
   const [entry, setEntry] = useState<Entry | null>(null);
   const [filter, setFilter] = useState('');
   const [trail, setTrail] = useState<string[]>([]);
   const [zoom, setZoom] = useState(1);
   const [unsaved, setUnsaved] = useState(false);
+  const tools = usePage(!!entry, fullScreen);
+  const { look, full, setFull, setSheet } = tools;
   const shelf = useLoad(() => loadShelf(app), [app]);
   const opened = useLoad(async () => (entry ? entry.open() : undefined), [entry]);
   const book = opened.data;
@@ -103,9 +112,8 @@ export default function Planner({ app, colors, onClose, backRef }: Props) {
 
   const leave = () => { setEntry(null); setTrail([]); setZoom(1); setUnsaved(false); };
   const back = (): boolean => {
-    const stickers = document.querySelector<HTMLDialogElement>('.planner-stickers');
-    if (stickers) stickers.close();
-    else if (trail.length > 1) setTrail(trail.slice(0, -1));
+    if (tools.stepOut()) return true;
+    if (trail.length > 1) setTrail(trail.slice(0, -1));
     else if (entry) leave();
     else return false;
     return true;
@@ -119,6 +127,20 @@ export default function Planner({ app, colors, onClose, backRef }: Props) {
   const before = page && neighbour(book!, pageId, -1), after = page && neighbour(book!, pageId, 1);
   // Turning a page is not a step to come back through, unlike opening a link.
   const turn = (to?: string) => { if (to) setTrail(old => [...old.slice(0, -1), to]); };
+
+  const pdfPages = async (): Promise<PdfChoice[]> => {
+    const id = entry!.id, shape = Math.max(1, book!.width / book!.height);
+    const pages = (label: string, ids: string[]): PdfChoice => ({
+      label, count: ids.length,
+      // Long planners are drawn a little smaller, to keep the file easy to send.
+      draw: async function* () { for (const p of ids) yield drawPage(id, book!, p, look, (ids.length > 20 ? 1500 : 2000) * shape); },
+    });
+    const written = await writtenPages(id, book!), all = book!.pages.map(p => p.id);
+    return [
+      pages('This page', [pageId]), pages(`Pages I wrote on (${written.length})`, written),
+      ...(all.length > 1 && all.length <= PDF_MOST ? [pages(`The whole planner (${all.length} pages)`, all)] : []),
+    ];
+  };
 
   const group = (title: string, entries: Entry[]) => entries.length > 0 && <>
     <h4>{title}</h4>
@@ -155,44 +177,51 @@ export default function Planner({ app, colors, onClose, backRef }: Props) {
   };
 
   return (
-    <div className="planner" style={{ '--pl-bg': colors.bg, '--pl-ink': colors.ink, '--pl-card': colors.card, '--pl-line': colors.line, '--pl-accent': colors.accent } as React.CSSProperties}>
-      <div className="pl-bar">
+    <div className={`planner${full ? ' full' : ''}`} style={{ '--pl-bg': colors.bg, '--pl-ink': colors.ink, '--pl-card': colors.card, '--pl-line': colors.line, '--pl-accent': colors.accent, '--pl-hand': handOf(look), '--pl-weight': weightOf(look) } as React.CSSProperties}>
+      {!full && <div className="pl-bar">
         <button onClick={() => { if (!back()) onClose(); }} aria-label="Back">←</button>
         <h2>{page?.title ?? entry?.name ?? 'Planners & diaries'}</h2>
         {page && <>
-          <button onClick={() => turn(before)} disabled={!before} aria-label="Page before">‹</button>
-          {book!.single && <span className="pl-copy">{pageId}</span>}
-          <button onClick={() => turn(after)} disabled={!after} aria-label="Next page">›</button>
-          <button onClick={() => setZoom(z => Math.max(1, z / 1.5))} disabled={zoom <= 1} aria-label="Zoom out">−</button>
-          <button onClick={() => setZoom(z => Math.min(MAX_ZOOM, z * 1.5))} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in">+</button>
+          <button className="pl-small" onClick={() => setSheet('pdf')} aria-label="Save as PDF">PDF</button>
+          <button onClick={() => setFull(true)} aria-label="Full screen">⛶</button>
         </>}
-      </div>
+      </div>}
       {unsaved && <div role="alert" className="pl-alert">Not saved. Your phone may be out of space.</div>}
 
       {!entry && (shelf.failed ? message(OFFLINE, shelf.retry) : !shelf.data ? message(LOADING) : shelves(shelf.data))}
       {entry && (opened.failed ? message(OFFLINE, opened.retry) : !book || !page ? message(LOADING) : (
-        <Sheet key={`${entry.id}/${page.id}`} bookId={entry.id} book={book} page={page} zoom={zoom} setZoom={setZoom} go={go} onSwipe={step => turn(step > 0 ? after : before)} onSaved={ok => setUnsaved(!ok)}/>
+        <Sheet key={`${entry.id}/${page.id}`} bookId={entry.id} book={book} page={page} look={look} zoom={zoom} setZoom={setZoom} go={go} onSwipe={step => turn(step > 0 ? after : before)} onSaved={ok => setUnsaved(!ok)}/>
       ))}
+      {page && !full && <div className="pl-bar pl-tools">
+        <button onClick={() => turn(before)} disabled={!before} aria-label="Page before">‹</button>
+        {book!.single && <span className="pl-copy">{pageId}</span>}
+        <button onClick={() => turn(after)} disabled={!after} aria-label="Next page">›</button>
+        <button onClick={() => setZoom(z => Math.max(1, z / 1.5))} disabled={zoom <= 1} aria-label="Zoom out">−</button>
+        <button onClick={() => setZoom(z => Math.min(MAX_ZOOM, z * 1.5))} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in">+</button>
+        <button onClick={() => setSheet('look')} aria-label="Page settings">Aa</button>
+      </div>}
+      {page && <PageTools page={tools} title={`${entry!.name}${book!.single ? '' : ` - ${page.title}`}`} designed={!!entry} pdf={pdf} pages={pdfPages}/>}
     </div>
   );
 }
 
 interface PrintedProps {
-  word: Word; width: number; height: number; blank?: string; saved?: string; covered: boolean;
+  word: Word; look: Drawn; width: number; height: number; blank?: string; saved?: string; covered: boolean;
   onFocus: () => void; onSave: (text: string) => void;
 }
 
 /** A printed word. Until it is tapped or changed the page's own print shows through. */
-const Printed: React.FC<PrintedProps> = ({ word, width, height, blank, saved, covered, onFocus, onSave }) => {
+const Printed: React.FC<PrintedProps> = ({ word, look, width, height, blank, saved, covered, onFocus, onSave }) => {
   const [text, setText] = useState(saved ?? word.text);
   const [typing, setTyping] = useState(false);
   const w = word.w * width, h = word.h * height, size = word.size * height, gap = (word.gap ?? 0) * height;
-  const live = typing || covered || text !== word.text;
+  const face = faceOf(look, text);
+  const live = typing || covered || text !== word.text || !!(face && blank);
   const room = live ? word.room * width : 0;
   const left = word.x * width - (word.align === 'middle' ? room / 2 : word.align === 'end' ? room : 0);
   // Longer words shrink to fit the space around them.
-  const font = `${word.italic ? 'italic ' : ''}${word.weight} ${size}px "planner ${word.font}", sans-serif`;
-  const long = live ? measure(text, font) + gap * text.length : 0;
+  const font = (px: number) => `${word.italic ? 'italic ' : ''}${word.weight} ${px * (face ? look.scale : 1)}px ${face && `"write ${face}", `}"planner ${word.font}", sans-serif`;
+  const long = live ? measure(text, font(size)) + gap * text.length : 0;
   const fit = Math.min(1, (w + room) / Math.max(1, long));
   // The paper hides the old print, and lies under any photo.
   const paper = (style: React.CSSProperties) => <div aria-hidden="true" style={{ position: 'absolute', zIndex: -1, backgroundImage: `url(${blank})`, backgroundSize: `${width}px ${height}px`, ...style }}/>;
@@ -207,7 +236,7 @@ const Printed: React.FC<PrintedProps> = ({ word, width, height, blank, saved, co
       className="pl-word"
       style={{
         position: 'absolute', left, top: word.y * height, width: w + room, height: h, padding: 0, lineHeight: `${h}px`,
-        font, fontSize: size * fit, letterSpacing: gap * fit, textAlign: word.align === 'middle' ? 'center' : word.align === 'end' ? 'right' : 'left',
+        font: font(size * fit), letterSpacing: gap * fit, textAlign: word.align === 'middle' ? 'center' : word.align === 'end' ? 'right' : 'left',
         transform: word.rot ? `rotate(${word.rot}deg)` : undefined, color: live ? word.color : 'transparent',
       }}/>
   </>;
@@ -220,12 +249,12 @@ const measure = (text: string, font: string) => { if (!pen) return 0; pen.font =
 const PLAIN: Print = { words: [], pictures: [], looks: {} };
 
 interface SheetProps {
-  bookId: string; book: Book; page: Page; zoom: number;
+  bookId: string; book: Book; page: Page; look: Drawn; zoom: number;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
   go: (to: string) => void; onSwipe: (step: 1 | -1) => void; onSaved: (ok: boolean) => void;
 }
 
-const Sheet: React.FC<SheetProps> = ({ bookId, book, page, zoom, setZoom, go, onSwipe, onSaved }) => {
+const Sheet: React.FC<SheetProps> = ({ bookId, book, page, look, zoom, setZoom, go, onSwipe, onSaved }) => {
   // The writing is read before anything can be typed, so a slow read never replaces new words.
   const { data, failed, retry } = useLoad(async () => {
     const [picture, writing] = await Promise.all([asset(page), loadWriting(bookId, page.id)]);
@@ -272,11 +301,12 @@ const Sheet: React.FC<SheetProps> = ({ bookId, book, page, zoom, setZoom, go, on
 
   // ── Zoom and swipe ──
   const box = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(0);
+  const [space, setSpace] = useState({ w: 0, h: 0 });
+  const room = fitWidth(look.fit, space.w, space.h, book.width / book.height);
   const ready = !!data && !!url;
   useEffect(() => {
     if (!box.current) return;
-    const watch = new ResizeObserver(([e]) => setRoom(e.contentRect.width));
+    const watch = new ResizeObserver(([e]) => setSpace({ w: e.contentRect.width, h: e.contentRect.height }));
     watch.observe(box.current);
     return () => watch.disconnect();
   }, [ready]);
@@ -383,7 +413,7 @@ const Sheet: React.FC<SheetProps> = ({ bookId, book, page, zoom, setZoom, go, on
       onFocus: () => comeCloser(f, line),
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => save({ [f.id]: e.target.value }),
       className: 'pl-field',
-      style: { ...place(f), padding: `0 ${line * 0.12}px`, fontSize: line * 0.72, lineHeight: `${line}px` },
+      style: { ...place(f), padding: `0 ${line * 0.12}px`, fontSize: line * 0.72 * look.size, lineHeight: `${line}px` },
     };
     return f.type === 'area' ? <textarea key={f.id} {...props}/> : <input key={f.id} type="text" autoComplete="off" {...props}/>;
   };
@@ -391,7 +421,7 @@ const Sheet: React.FC<SheetProps> = ({ bookId, book, page, zoom, setZoom, go, on
   return <>
     {choosing && <Stickers changed={!!writing[chosen.current]}
       onPhoto={() => { setChoosing(false); chooser.current!.click(); }} onPick={code => change(chosen.current, code && STICKER + code)} onClose={() => setChoosing(false)}/>}
-    <div ref={box} className="pl-view" style={{ '--ink': book.ink } as React.CSSProperties}>
+    <div ref={box} className="pl-view" style={{ '--ink': look.color || book.ink } as React.CSSProperties}>
       <input ref={chooser} type="file" accept="image/*" hidden onChange={photo}/>
       {badPhoto && <div role="alert" className="pl-alert">Could not open that picture. Try another one.</div>}
       <div className="pl-page" style={{ width, height }}>
@@ -415,7 +445,7 @@ const Sheet: React.FC<SheetProps> = ({ bookId, book, page, zoom, setZoom, go, on
           );
         })}
         {print.words.filter(w => !(w.hint && print.pictures.some(b => !!writing[b.id] && touches(b, w)))).map(w => (
-          <Printed key={w.id} word={w} width={width} height={height} blank={blank} saved={data.writing[w.id] as string | undefined}
+          <Printed key={w.id} word={w} look={look} width={width} height={height} blank={blank} saved={data.writing[w.id] as string | undefined}
             covered={print.pictures.some(b => !!writing[b.id] && touches(b, w))}
             onFocus={() => comeCloser(w, w.size * height * 1.4)} onSave={text => save({ [w.id]: text })}/>
         ))}
